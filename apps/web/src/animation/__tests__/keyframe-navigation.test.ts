@@ -55,7 +55,7 @@ describe("planKeyframeGroupToggle", () => {
 		expect(plan.kind === "add" && plan.entries.length).toBe(2);
 	});
 
-	test("removes only the existing keyframes when some are keyed", () => {
+	test("fills in the missing keys when some are keyed (CapCut)", () => {
 		const plan = planKeyframeGroupToggle({
 			entries: [
 				{ propertyPath: "a", value: 1, keyframeIdAtTime: "k1" },
@@ -63,9 +63,20 @@ describe("planKeyframeGroupToggle", () => {
 			],
 		});
 		expect(plan).toEqual({
-			kind: "remove",
-			entries: [{ propertyPath: "a", value: 1, keyframeIdAtTime: "k1" }],
+			kind: "add",
+			entries: [{ propertyPath: "b", value: 2, keyframeIdAtTime: null }],
 		});
+	});
+
+	test("removes all keyframes when every property is keyed", () => {
+		const plan = planKeyframeGroupToggle({
+			entries: [
+				{ propertyPath: "a", value: 1, keyframeIdAtTime: "k1" },
+				{ propertyPath: "b", value: 2, keyframeIdAtTime: "k2" },
+			],
+		});
+		expect(plan.kind).toBe("remove");
+		expect(plan.kind === "remove" && plan.entries.length).toBe(2);
 	});
 
 	test("does nothing without properties", () => {

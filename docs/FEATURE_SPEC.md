@@ -116,8 +116,7 @@ machine (screenshots + notes in `parity/<feature>.md`), then check ours against 
   edits at the playhead write keyframes once a parameter is animated (the engine already supported
   effect-param animation; the inspector didn't expose it).
 - **◀ ◆ ▶ keyframe navigator** at the top of Transform, Blending and Audio, and on each clip effect:
-  jump to the previous/next keyframe, or key all of that panel's properties at once (removes the
-  keyframes at the playhead if any exist).
+  jump to the previous/next keyframe, or key all of that panel's properties at once.
 - **Shortcuts**: Alt+K keys (or un-keys) all properties of the selected clips at the playhead;
   Alt+J / Alt+L jump to the previous / next keyframe. (Alt+arrows were avoided: browser back/forward.)
 - Fixed upstream bug: saved keybindings hid default shortcuts for newly added actions.
@@ -125,3 +124,18 @@ machine (screenshots + notes in `parity/<feature>.md`), then check ours against 
   and Adjust brightness keyframes render, shortcuts work, toggle-off + single undo restore.
 - Open: keyframes for masks and text style panels' navigator check; CapCut parity check of
   keyframe ease names; keyframe copy/paste between clips.
+
+### 2026-12-21: Phase 2, part 3: keyframe parity fixes after the CapCut check
+Black-box notes: `docs/parity/phase2-keyframes-capcut-observations.md`.
+- **Section ◆ fills in like CapCut**: when only some properties are keyed at the playhead it keys
+  the rest; only a fully keyed section is cleared.
+- **Sections**: a tab whose params share another dotted prefix (Text tab's `background.*`) gets its
+  own section header and ◆. Transform / Blending / Audio tabs and each clip effect were already one
+  section each, which matches CapCut's Transform / Blend / Adjust sections.
+- **‹ ◆ › on every property row**, jumping between that property's own keyframes.
+- **Right-click a timeline keyframe**: Ease in, Ease out, Easing (in-out), Linear (current one is
+  ticked), Show all presets (opens the graph editor), Copy, Paste, Delete. Copy/paste reuses the
+  existing keyframe clipboard (Ctrl+C / Ctrl+V), which pastes at the playhead.
+- Verified in the browser: partial fill-in then clear, per-row jumps (1 s / 2 s), Ease in writes a
+  bezier segment, copy at 1 s → paste at 0.5 s for 6 keyframes, undo, Show all presets opens.
+- Not checked: Text tab's Background section visually (no text clip in the test project).

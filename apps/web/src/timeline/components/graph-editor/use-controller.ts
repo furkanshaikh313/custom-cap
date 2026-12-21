@@ -11,6 +11,7 @@ import {
 	resolveGraphEditorSelectionState,
 	type GraphEditorSelectionState,
 } from "./session";
+import { onOpenGraphEditorRequest } from "@/keyframes/easing";
 
 export function useGraphEditorController() {
 	const editor = useEditor();
@@ -76,6 +77,14 @@ export function useGraphEditorController() {
 			},
 		});
 	}, [discardPreview, open]);
+
+	useEffect(
+		() =>
+			onOpenGraphEditorRequest(() => {
+				if (state.status === "ready") setOpen(true);
+			}),
+		[state.status],
+	);
 
 	const handleOpenChange = useCallback(
 		(nextOpen: boolean) => {

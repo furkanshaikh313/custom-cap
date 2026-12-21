@@ -30,7 +30,10 @@ import { resolveAnimationPathValueAtTime } from "@/animation";
 import { buildEffectParamPath } from "@/animation/effect-param-channel";
 import { useElementPlayhead } from "@/components/editor/panels/properties/hooks/use-element-playhead";
 import { useKeyframedParamProperty } from "@/components/editor/panels/properties/hooks/use-keyframed-param-property";
-import { KeyframeNavigator } from "@/keyframes/components/keyframe-navigator";
+import {
+	KeyframeNavigator,
+	useAdjacentKeyframes,
+} from "@/keyframes/components/keyframe-navigator";
 import { buildEffectParamEntries } from "@/keyframes/group";
 import type { ParamDefinition } from "@/params";
 import type { MediaTime } from "@/wasm";
@@ -405,6 +408,8 @@ function ClipEffectParamField({
 		}),
 	});
 
+	const navigation = useAdjacentKeyframes({ element, paths: [propertyPath] });
+
 	return (
 		<PropertyParamField
 			param={param}
@@ -415,6 +420,7 @@ function ClipEffectParamField({
 				isActive: animatedParam.isKeyframedAtTime,
 				isDisabled: !isPlayheadWithinElementRange,
 				onToggle: animatedParam.toggleKeyframe,
+				navigation,
 			}}
 		/>
 	);

@@ -78,7 +78,14 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { uppercase } from "@/utils/string";
-import { useMemo, type ComponentProps, type ReactNode } from "react";
+import { useMemo, useState, type ComponentProps, type ReactNode } from "react";
+import {
+	QUICK_EASINGS,
+	applyEasingToSelectedKeyframes,
+	getQuickEasingCurve,
+	getSelectedQuickEasing,
+	requestOpenGraphEditor,
+} from "@/keyframes/easing";
 import type { SelectedKeyframeRef, ElementKeyframe } from "@/animation/types";
 import { cn } from "@/utils/ui";
 import { usePropertiesStore } from "@/components/editor/panels/properties/stores/properties-store";
@@ -290,6 +297,22 @@ export function TimelineElement({
 			})
 		: [];
 
+	const [isKeyframeMenuOpen, setIsKeyframeMenuOpen] = useState(false);
+	const {
+		setKeyframeSelection: selectKeyframesForMenu,
+		isKeyframeSelected: isKeyframeSelectedForMenu,
+	} = useKeyframeSelection();
+	const handleKeyframeContextMenu = ({
+		keyframes,
+	}: {
+		keyframes: SelectedKeyframeRef[];
+	}) => {
+		if (!keyframes.some((keyframe) => isKeyframeSelectedForMenu({ keyframe }))) {
+			selectKeyframesForMenu({ keyframes });
+		}
+		setIsKeyframeMenuOpen(true);
+	};
+
 	const {
 		keyframeDragState,
 		handleKeyframeMouseDown,
@@ -375,7 +398,11 @@ export function TimelineElement({
 
 	return (
 		<PixelsPerSecondContext.Provider value={timelinePixelsPerSecond}>
-			<ContextMenu>
+			<ContextMenu
+				onOpenChange={(open) => {
+					if (!open) setIsKeyframeMenuOpen(false);
+				}}
+			>
 				<ContextMenuTrigger asChild>
 					<div
 						className="absolute top-0 select-none"
@@ -417,12 +444,18 @@ export function TimelineElement({
 									elementLeft={elementLeft}
 									onKeyframeMouseDown={handleKeyframeMouseDown}
 									onKeyframeClick={handleKeyframeClick}
+									onKeyframeContextMenu={handleKeyframeContextMenu}
 									getVisualOffsetPx={getVisualOffsetPx}
 								/>
 							</div>
 						)}
 					</div>
 				</ContextMenuTrigger>
+				{isKeyframeMenuOpen ? (
+					<ContextMenuContent className="w-64" data-keyframe-context-menu>
+						<KeyframeContextMenuItems />
+					</ContextMenuContent>
+				) : (
 				<ContextMenuContent className="w-64">
 					<ActionMenuItem
 						action="split"
@@ -507,6 +540,7 @@ export function TimelineElement({
 						selectedCount={selectedElements.length}
 					/>
 				</ContextMenuContent>
+				)}
 			</ContextMenu>
 		</PixelsPerSecondContext.Provider>
 	);
@@ -684,8 +718,10 @@ function KeyframeIndicators({
 	elementLeft,
 	onKeyframeMouseDown,
 	onKeyframeClick,
+	onKeyframeContextMenu,
 	getVisualOffsetPx,
 }: {
+	onKeyframeContextMenu?: (params: { keyframes: SelectedKeyframeRef[] }) => void;
 	indicators: KeyframeIndicator[];
 	dragState: KeyframeDragState;
 	displayedStartTime: MediaTime;
@@ -734,9 +770,13 @@ function KeyframeIndicators({
 				type="button"
 				className="pointer-events-auto absolute top-1/2 -translate-x-1/2 -translate-y-1/2 cursor-grab mr-0.5"
 				style={{ left: visualOffsetPx }}
-				onMouseDown={(event) =>
-					onKeyframeMouseDown({ event, keyframes: indicator.keyframes })
-				}
+				onMouseDown={(event) => {
+					if (event.button !== 0) {
+						event.stopPropagation();
+						return;
+					}
+					onKeyframeMouseDown({ event, keyframes: indicator.keyframes });
+				}}
 				onClick={(event) =>
 					onKeyframeClick({
 						event,
@@ -745,6 +785,10 @@ function KeyframeIndicators({
 						indicatorTime: indicator.time,
 					})
 				}
+				onContextMenu={() =>
+					onKeyframeContextMenu?.({ keyframes: indicator.keyframes })
+				}
+				data-keyframe-indicator
 				aria-label="Select keyframe"
 			>
 				<HugeiconsIcon
@@ -1205,6 +1249,71 @@ function ElementContent({ element, track }: ElementContentProps) {
 		case "image":
 			return <TiledMediaContent element={element} track={track} />;
 	}
+}
+
+/** CapCut-style keyframe menu: quick eases, all presets, copy, paste, delete. */
+function KeyframeContextMenuItems() {
+	const editor = useEditor();
+	const { selectedKeyframes } = useKeyframeSelection();
+	const current = getSelectedQuickEasing({ editor, selectedKeyframes });
+	return (
+		<>
+			{QUICK_EASINGS.map((easing) => (
+				<ContextMenuItem
+					key={easing.id}
+					data-keyframe-easing={easing.id}
+					data-active={current === easing.id ? "true" : undefined}
+					icon={
+						<span className="w-4 text-center text-xs">
+							{current === easing.id ? "✓" : ""}
+						</span>
+					}
+					onClick={(event: React.MouseEvent) => {
+						event.stopPropagation();
+						applyEasingToSelectedKeyframes({
+							editor,
+							selectedKeyframes,
+							cubicBezier: getQuickEasingCurve(easing.id),
+						});
+					}}
+				>
+					{easing.label}
+				</ContextMenuItem>
+			))}
+			<ContextMenuItem
+				data-keyframe-easing="all"
+				icon={<span className="w-4" />}
+				onClick={(event: React.MouseEvent) => {
+					event.stopPropagation();
+					// Wait for the context menu to close and hand focus back,
+					// otherwise the popover sees that as an outside focus and closes.
+					setTimeout(requestOpenGraphEditor, 250);
+				}}
+			>
+				Show all presets
+			</ContextMenuItem>
+			<ContextMenuSeparator />
+			<ActionMenuItem
+				action="copy-selected"
+				icon={<HugeiconsIcon icon={Copy01Icon} />}
+			>
+				Copy
+			</ActionMenuItem>
+			<ActionMenuItem
+				action="paste-copied"
+				icon={<HugeiconsIcon icon={Copy01Icon} />}
+			>
+				Paste
+			</ActionMenuItem>
+			<ActionMenuItem
+				action="delete-selected"
+				icon={<HugeiconsIcon icon={Delete02Icon} />}
+				variant="destructive"
+			>
+				Delete
+			</ActionMenuItem>
+		</>
+	);
 }
 
 function CopyMenuItem() {

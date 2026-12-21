@@ -14,7 +14,10 @@ import {
 } from "@/params/registry";
 import type { TimelineElement } from "@/timeline";
 import type { MediaTime } from "@/wasm";
-import { KeyframeNavigator } from "@/keyframes/components/keyframe-navigator";
+import {
+	KeyframeNavigator,
+	useAdjacentKeyframes,
+} from "@/keyframes/components/keyframe-navigator";
 import { buildElementParamEntries } from "@/keyframes/group";
 
 export function ElementParamsTab({
@@ -36,47 +39,122 @@ export function ElementParamsTab({
 		(param) => !paramKeys || paramKeys.includes(param.key),
 	);
 	const baseValues = buildValues({ element, params });
-	const keyframeEntries = buildElementParamEntries({
-		element,
-		localTime,
-		paramKeys: params
-			.filter((param) => isVisible({ param, values: baseValues }))
-			.map((param) => param.key),
-	});
+	const visibleParams = params.filter((param) =>
+		isVisible({ param, values: baseValues }),
+	);
+	const groups = groupParamsBySection({ params: visibleParams, sectionKey });
 
 	return (
 		<Section sectionKey={`${element.id}:${sectionKey}`}>
 			<SectionContent className="pt-4">
 				<SectionFields>
-					{keyframeEntries.length > 0 && (
-						<div className="-mt-1 flex items-center justify-between">
-							<span className="text-muted-foreground text-xs">Keyframes</span>
-							<KeyframeNavigator
-								element={element}
-								trackId={trackId}
-								entries={keyframeEntries}
-								localTime={localTime}
-								isPlayheadWithinElementRange={isPlayheadWithinElementRange}
-								label={sectionKey}
-							/>
-						</div>
-					)}
-					{params
-						.filter((param) => isVisible({ param, values: baseValues }))
-						.map((param) => (
-							<ElementParamField
-								key={param.key}
-								element={element}
-								trackId={trackId}
-								param={param}
-								baseValue={baseValues[param.key] ?? param.default}
-								localTime={localTime}
-								isPlayheadWithinElementRange={isPlayheadWithinElementRange}
-							/>
-						))}
+					{groups.map((group) => (
+						<ParamGroup
+							key={group.key}
+							group={group}
+							element={element}
+							trackId={trackId}
+							baseValues={baseValues}
+							localTime={localTime}
+							isPlayheadWithinElementRange={isPlayheadWithinElementRange}
+							showHeader={groups.length > 1}
+						/>
+					))}
 				</SectionFields>
 			</SectionContent>
 		</Section>
+	);
+}
+
+interface ParamSectionGroup {
+	key: string;
+	params: ElementParamDefinition[];
+}
+
+/**
+ * Splits a tab's params into CapCut-style sections: params sharing a dotted
+ * prefix other than the tab's own (e.g. `background.*` in the Text tab)
+ * form their own section with its own keyframe button.
+ */
+export function groupParamsBySection({
+	params,
+	sectionKey,
+}: {
+	params: readonly ElementParamDefinition[];
+	sectionKey: string;
+}): ParamSectionGroup[] {
+	const groups: ParamSectionGroup[] = [];
+	for (const param of params) {
+		const dot = param.key.indexOf(".");
+		const prefix = dot > 0 ? param.key.slice(0, dot) : sectionKey;
+		const key = prefix === sectionKey ? sectionKey : prefix;
+		let group = groups.find((existing) => existing.key === key);
+		if (!group) {
+			group = { key, params: [] };
+			groups.push(group);
+		}
+		group.params.push(param);
+	}
+	return groups.sort((left, right) =>
+		left.key === sectionKey ? -1 : right.key === sectionKey ? 1 : 0,
+	);
+}
+
+function ParamGroup({
+	group,
+	element,
+	trackId,
+	baseValues,
+	localTime,
+	isPlayheadWithinElementRange,
+	showHeader,
+}: {
+	group: ParamSectionGroup;
+	element: TimelineElement;
+	trackId: string;
+	baseValues: ParamValues;
+	localTime: MediaTime;
+	isPlayheadWithinElementRange: boolean;
+	showHeader: boolean;
+}) {
+	const keyframeEntries = buildElementParamEntries({
+		element,
+		localTime,
+		paramKeys: group.params.map((param) => param.key),
+	});
+	const title = group.key.charAt(0).toUpperCase() + group.key.slice(1);
+	return (
+		<>
+			{(keyframeEntries.length > 0 || showHeader) && (
+				<div
+					className="-mt-1 flex items-center justify-between"
+					data-keyframe-section={group.key}
+				>
+					<span className="text-muted-foreground text-xs">
+						{showHeader ? title : "Keyframes"}
+					</span>
+					<KeyframeNavigator
+						element={element}
+						trackId={trackId}
+						entries={keyframeEntries}
+						localTime={localTime}
+						isPlayheadWithinElementRange={isPlayheadWithinElementRange}
+						label={group.key}
+					/>
+				</div>
+			)}
+			{group.params.map((param) => (
+				<ElementParamField
+					key={param.key}
+					element={element}
+					trackId={trackId}
+					param={param}
+					baseValue={baseValues[param.key] ?? param.default}
+					localTime={localTime}
+					isPlayheadWithinElementRange={isPlayheadWithinElementRange}
+				/>
+			))}
+		</>
 	);
 }
 
@@ -113,6 +191,7 @@ function ElementParamField({
 		buildBaseUpdates: ({ value }) =>
 			writeElementParamValue({ element, param, value }),
 	});
+	const navigation = useAdjacentKeyframes({ element, paths: [param.key] });
 
 	return (
 		<PropertyParamField
@@ -127,6 +206,7 @@ function ElementParamField({
 							isActive: animatedParam.isKeyframedAtTime,
 							isDisabled: !isPlayheadWithinElementRange,
 							onToggle: animatedParam.toggleKeyframe,
+							navigation,
 						}
 			}
 		/>

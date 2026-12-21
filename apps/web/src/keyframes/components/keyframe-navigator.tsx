@@ -18,6 +18,47 @@ import type { TimelineElement } from "@/timeline";
 import { cn } from "@/utils/ui";
 import { mediaTime, type MediaTime } from "@/wasm";
 
+export interface KeyframeRowNavigation {
+	canPrevious: boolean;
+	canNext: boolean;
+	onPrevious: () => void;
+	onNext: () => void;
+}
+
+/** Previous/next keyframe of the given property paths relative to the playhead. */
+export function useAdjacentKeyframes({
+	element,
+	paths,
+}: {
+	element: TimelineElement;
+	paths: readonly string[];
+}): KeyframeRowNavigation {
+	const editor = useEditor();
+	const playheadTime = useEditor((current) => current.playback.getCurrentTime());
+	const times = getElementKeyframeTimelineTimes({ element, paths });
+	const previous = findAdjacentKeyframeTime({
+		times,
+		current: playheadTime,
+		direction: "previous",
+		tolerance: 1,
+	});
+	const next = findAdjacentKeyframeTime({
+		times,
+		current: playheadTime,
+		direction: "next",
+		tolerance: 1,
+	});
+	const seek = (time: number | null) => {
+		if (time !== null) editor.playback.seek({ time: mediaTime({ ticks: time }) });
+	};
+	return {
+		canPrevious: previous !== null,
+		canNext: next !== null,
+		onPrevious: () => seek(previous),
+		onNext: () => seek(next),
+	};
+}
+
 /**
  * ◀ ◆ ▶ control for a group of properties: jump to the previous/next
  * keyframe, or key all of them at the playhead (or remove the keyframes
@@ -87,7 +128,7 @@ export function KeyframeNavigator({
 				size="icon"
 				aria-pressed={isKeyed}
 				title={
-					isKeyed
+					isFullyKeyed
 						? `Remove ${label} keyframes at playhead`
 						: `Add keyframes for all ${label} properties`
 				}

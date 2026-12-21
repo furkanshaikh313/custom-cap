@@ -62,9 +62,9 @@ export type KeyframeGroupToggle<TValue> =
 	| { kind: "none" };
 
 /**
- * What the group keyframe button does: if any property is keyed at the
- * playhead it removes those keyframes, otherwise it keys every property at
- * its current value.
+ * What the group keyframe button does (CapCut behaviour): if every property
+ * is keyed at the playhead it removes those keyframes; otherwise it keys the
+ * properties that are not keyed yet, at their current values.
  */
 export function planKeyframeGroupToggle<TValue>({
 	entries,
@@ -76,6 +76,9 @@ export function planKeyframeGroupToggle<TValue>({
 		(entry): entry is KeyframeGroupEntry<TValue> & { keyframeIdAtTime: string } =>
 			entry.keyframeIdAtTime !== null,
 	);
-	if (keyed.length > 0) return { kind: "remove", entries: keyed };
-	return { kind: "add", entries: [...entries] };
+	if (keyed.length === entries.length) return { kind: "remove", entries: keyed };
+	return {
+		kind: "add",
+		entries: entries.filter((entry) => entry.keyframeIdAtTime === null),
+	};
 }

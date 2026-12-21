@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/select";
 import { usePropertyDraft } from "../hooks/use-property-draft";
 import { KeyframeToggle } from "./keyframe-toggle";
+import type { KeyframeRowNavigation } from "@/keyframes/components/keyframe-navigator";
 import { Textarea } from "@/components/ui/textarea";
 
 export function PropertyParamField({
@@ -40,6 +41,7 @@ export function PropertyParamField({
 		isActive: boolean;
 		isDisabled: boolean;
 		onToggle: () => void;
+		navigation?: KeyframeRowNavigation;
 	};
 }) {
 	return (
@@ -52,6 +54,7 @@ export function PropertyParamField({
 						isDisabled={keyframe.isDisabled}
 						title={`Toggle ${param.label.toLowerCase()} keyframe`}
 						onToggle={keyframe.onToggle}
+						navigation={keyframe.navigation}
 					/>
 				) : undefined
 			}
