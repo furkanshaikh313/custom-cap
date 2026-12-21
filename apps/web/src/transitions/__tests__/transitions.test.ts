@@ -142,3 +142,31 @@ describe("shader registry", () => {
 		}
 	});
 });
+
+describe("transition library", () => {
+	const VALID_SHAPES = new Set([...Array.from({ length: 22 }, (_, i) => i), 30]);
+
+	test("every transition type is unique and has a name and group", () => {
+		const types = TRANSITION_DEFINITIONS.map((definition) => definition.type);
+		expect(new Set(types).size).toBe(types.length);
+		for (const definition of TRANSITION_DEFINITIONS) {
+			expect(definition.name.length).toBeGreaterThan(0);
+			expect(definition.group.length).toBeGreaterThan(0);
+		}
+	});
+
+	test("shape transitions only use shapes the shader implements, at every progress", () => {
+		for (const definition of TRANSITION_DEFINITIONS) {
+			for (const progress of [0, 0.25, 0.5, 0.75, 1]) {
+				const modulation = definition.modulate({ role: "in", progress, width: 1920, height: 1080 });
+				for (const pass of modulation.effectPasses ?? []) {
+					if (pass.shader !== "transition-shape") continue;
+					expect(VALID_SHAPES.has(pass.uniforms.u_shape as number)).toBe(true);
+					const t = pass.uniforms.u_progress as number;
+					expect(t).toBeGreaterThanOrEqual(0);
+					expect(t).toBeLessThanOrEqual(1);
+				}
+			}
+		}
+	});
+});

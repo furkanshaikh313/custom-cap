@@ -139,3 +139,24 @@ Black-box notes: `docs/parity/phase2-keyframes-capcut-observations.md`.
 - Verified in the browser: partial fill-in then clear, per-row jumps (1 s / 2 s), Ease in writes a
   bezier segment, copy at 1 s → paste at 0.5 s for 6 keyframes, undo, Show all presets opens.
 - Not checked: Text tab's Background section visually (no text clip in the test project).
+
+### 2026-12-21: Phase 1 re-check and library expansion
+CapCut re-check notes: `docs/parity/phase1-capcut-observations.md` (clip Adjust and chroma key
+panels now load; Filters/Transitions/Effects libraries are still online-only and unavailable).
+- **Transitions 21 → 50**, grouped like DaVinci Resolve's bins: Dissolve (additive, non-additive,
+  luma fade, dither), Slide/Motion (slide up/down, split, whip left/right), Wipe (barn door ×2, clock,
+  radial, spiral, venetian/vertical blinds, band, checkerboard, X, random blocks), Iris (box, diamond,
+  cross, oval, triangle, pentagon, hexagon, circle), Shape (star, heart). One new WGSL shader,
+  `transition-shape`, draws every mask; it is validated by the Rust shader test.
+- **Filters 32 → 69**: bleach bypass, cross process, two-strip, three-strip, matte, expired,
+  blockbuster, day for night, moody, western, neo green, arctic, super 8, selenium, ink, high key,
+  duotones, infrared, negative and more. Original recipes.
+- Verified in the browser at mid-transition: hexagon, triangle, heart, star, clock, spiral, blinds,
+  checkerboard, split, whip, luma fade, random blocks, radial, additive dissolve, band wipe; filters
+  duotone blue, bleach bypass, negative, day for night, two-strip.
+- Gaps found against CapCut (not built yet): Adjust HSL, Curves, Color wheel, LUT + skin-tone
+  protect, Whites/Blacks/Brilliance/Clarity sliders, Save as preset / Apply to all; chroma key
+  eyedropper workflow, defaults (Intensity 20, Feather 0) and "Clean up edge".
+- Build note: the WASM build needs Rust 1.88 (`RUSTUP_TOOLCHAIN=1.88.0-x86_64-pc-windows-msvc`), and
+  the built `rust/wasm/pkg` files must be copied into the installed `opencut-wasm` package.
+

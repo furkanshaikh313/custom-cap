@@ -22,7 +22,15 @@ export interface TransitionModulation {
 export interface TransitionDefinition {
 	type: string;
 	name: string;
-	group: "Basic" | "Slide" | "Wipe" | "Camera" | "Effects";
+	group:
+		| "Basic"
+		| "Dissolve"
+		| "Slide"
+		| "Wipe"
+		| "Iris"
+		| "Shape"
+		| "Camera"
+		| "Effects";
 	modulate(args: {
 		role: TransitionRole;
 		/** 0 at the start of the transition window, 1 at the end. */

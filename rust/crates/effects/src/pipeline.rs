@@ -97,6 +97,18 @@ const SHADERS: &[ShaderSpec] = &[
         ]),
     },
     ShaderSpec {
+        id: "transition-shape",
+        source: include_str!("shaders/transition_shape.wgsl"),
+        layout: UniformLayout::Packed(&[
+            ("u_shape", 1),
+            ("u_progress", 1),
+            ("u_softness", 1),
+            ("u_aspect", 1),
+            ("u_bands", 1),
+            ("u_split", 1),
+        ]),
+    },
+    ShaderSpec {
         id: "glitch",
         source: include_str!("shaders/glitch.wgsl"),
         layout: UniformLayout::Packed(&[("u_amount", 1), ("u_seed", 1)]),
