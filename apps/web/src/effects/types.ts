@@ -41,6 +41,8 @@ export interface EffectDefinition {
 	category?: EffectCategory;
 	/** Optional sub-group within the category (e.g. "Portrait", "Film" for filters). */
 	group?: string;
+	/** A purpose-built editor in the clip's Effects tab instead of plain sliders. */
+	panel?: "hsl" | "curves" | "color-wheels" | "lut" | "chroma-key";
 	keywords: string[];
 	params: ParamDefinition[];
 	renderer: EffectRendererConfig;

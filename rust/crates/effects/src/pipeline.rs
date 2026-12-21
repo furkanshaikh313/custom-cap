@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 
-use bytemuck::{Pod, Zeroable};
 use gpu::{FULLSCREEN_SHADER_SOURCE, GpuContext};
 use thiserror::Error;
 use wgpu::util::DeviceExt;
@@ -9,8 +8,15 @@ use crate::{EffectPass, UniformValue};
 
 const GAUSSIAN_BLUR_SHADER_ID: &str = "gaussian-blur";
 
-/// Maximum number of packed scalar parameters a shader can receive (4 x vec4).
-pub const MAX_PACKED_PARAMS: usize = 16;
+/// LUTs are resampled to 17 x 17 x 17 by the editor and packed as RGB triples.
+pub const LUT_SIZE: usize = 17;
+const LUT_TABLE_FLOATS: usize = LUT_SIZE * LUT_SIZE * LUT_SIZE * 3;
+const LUT_PARAM_VEC4S: usize = (2 + LUT_TABLE_FLOATS).div_ceil(4);
+
+/// Default `params` capacity in vec4s; shaders that need more declare it in their spec.
+const DEFAULT_PARAM_VEC4S: usize = 4;
+/// Uniform buffers are limited to 64 KiB in WebGPU; 8 header floats come first.
+const MAX_UNIFORM_FLOATS: usize = 65536 / 4;
 
 /// How a shader's named uniforms map onto the shared uniform buffer.
 enum UniformLayout {
@@ -25,28 +31,34 @@ struct ShaderSpec {
     id: &'static str,
     source: &'static str,
     layout: UniformLayout,
+    /// Size of the shader's `params` array, in vec4s (must match the WGSL struct).
+    param_vec4s: usize,
 }
 
 const SHADERS: &[ShaderSpec] = &[
     ShaderSpec {
         id: GAUSSIAN_BLUR_SHADER_ID,
         source: include_str!("shaders/gaussian_blur.wgsl"),
+        param_vec4s: DEFAULT_PARAM_VEC4S,
         layout: UniformLayout::GaussianBlur,
     },
     ShaderSpec {
         id: "chroma-key",
         source: include_str!("shaders/chroma_key.wgsl"),
+        param_vec4s: DEFAULT_PARAM_VEC4S,
         layout: UniformLayout::Packed(&[
             ("u_key_color", 3),
             ("u_intensity", 1),
             ("u_shadow", 1),
             ("u_edge_feather", 1),
             ("u_spill", 1),
+            ("u_cleanup", 1),
         ]),
     },
     ShaderSpec {
         id: "color-adjust",
         source: include_str!("shaders/color_adjust.wgsl"),
+        param_vec4s: 5,
         layout: UniformLayout::Packed(&[
             ("u_brightness", 1),
             ("u_contrast", 1),
@@ -61,11 +73,16 @@ const SHADERS: &[ShaderSpec] = &[
             ("u_fade", 1),
             ("u_grain", 1),
             ("u_vibrance", 1),
+            ("u_whites", 1),
+            ("u_blacks", 1),
+            ("u_brilliance", 1),
+            ("u_clarity", 1),
         ]),
     },
     ShaderSpec {
         id: "color-matrix",
         source: include_str!("shaders/color_matrix.wgsl"),
+        param_vec4s: DEFAULT_PARAM_VEC4S,
         layout: UniformLayout::Packed(&[
             ("u_row_r", 4),
             ("u_row_g", 4),
@@ -76,11 +93,13 @@ const SHADERS: &[ShaderSpec] = &[
     ShaderSpec {
         id: "color-fade",
         source: include_str!("shaders/color_fade.wgsl"),
+        param_vec4s: DEFAULT_PARAM_VEC4S,
         layout: UniformLayout::Packed(&[("u_color", 3), ("u_amount", 1)]),
     },
     ShaderSpec {
         id: "transition-wipe",
         source: include_str!("shaders/transition_wipe.wgsl"),
+        param_vec4s: DEFAULT_PARAM_VEC4S,
         layout: UniformLayout::Packed(&[
             ("u_wipe_direction", 2),
             ("u_progress", 1),
@@ -90,6 +109,7 @@ const SHADERS: &[ShaderSpec] = &[
     ShaderSpec {
         id: "transition-iris",
         source: include_str!("shaders/transition_iris.wgsl"),
+        param_vec4s: DEFAULT_PARAM_VEC4S,
         layout: UniformLayout::Packed(&[
             ("u_progress", 1),
             ("u_softness", 1),
@@ -99,6 +119,7 @@ const SHADERS: &[ShaderSpec] = &[
     ShaderSpec {
         id: "transition-shape",
         source: include_str!("shaders/transition_shape.wgsl"),
+        param_vec4s: DEFAULT_PARAM_VEC4S,
         layout: UniformLayout::Packed(&[
             ("u_shape", 1),
             ("u_progress", 1),
@@ -109,8 +130,57 @@ const SHADERS: &[ShaderSpec] = &[
         ]),
     },
     ShaderSpec {
+        id: "hsl",
+        source: include_str!("shaders/hsl.wgsl"),
+        param_vec4s: 6,
+        layout: UniformLayout::Packed(&[
+            ("u_red", 3),
+            ("u_orange", 3),
+            ("u_yellow", 3),
+            ("u_green", 3),
+            ("u_cyan", 3),
+            ("u_blue", 3),
+            ("u_purple", 3),
+            ("u_magenta", 3),
+        ]),
+    },
+    ShaderSpec {
+        id: "curves",
+        source: include_str!("shaders/curves.wgsl"),
+        param_vec4s: 15,
+        layout: UniformLayout::Packed(&[
+            ("u_luma", 15),
+            ("u_red", 15),
+            ("u_green", 15),
+            ("u_blue", 15),
+        ]),
+    },
+    ShaderSpec {
+        id: "color-wheels",
+        source: include_str!("shaders/color_wheels.wgsl"),
+        param_vec4s: 4,
+        layout: UniformLayout::Packed(&[
+            ("u_shadows", 3),
+            ("u_midtones", 3),
+            ("u_highlights", 3),
+            ("u_offset", 3),
+            ("u_intensity", 1),
+        ]),
+    },
+    ShaderSpec {
+        id: "lut",
+        source: include_str!("shaders/lut.wgsl"),
+        param_vec4s: LUT_PARAM_VEC4S,
+        layout: UniformLayout::Packed(&[
+            ("u_intensity", 1),
+            ("u_skin_protect", 1),
+            ("u_table", LUT_TABLE_FLOATS),
+        ]),
+    },
+    ShaderSpec {
         id: "glitch",
         source: include_str!("shaders/glitch.wgsl"),
+        param_vec4s: DEFAULT_PARAM_VEC4S,
         layout: UniformLayout::Packed(&[("u_amount", 1), ("u_seed", 1)]),
     },
 ];
@@ -149,14 +219,8 @@ pub enum EffectsError {
     UnsupportedUniform { shader: String, uniform: String },
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-struct EffectUniformBuffer {
-    resolution: [f32; 2],
-    direction: [f32; 2],
-    scalars: [f32; 4],
-    params: [f32; MAX_PACKED_PARAMS],
-}
+/// Header floats before `params`: resolution (2), direction (2), scalars (4).
+const HEADER_FLOATS: usize = 8;
 
 impl EffectPipeline {
     pub fn new(context: &GpuContext) -> Self {
@@ -321,7 +385,7 @@ impl EffectPipeline {
                     .device()
                     .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                         label: Some("effects-uniform-buffer"),
-                        contents: bytemuck::bytes_of(&pack_effect_uniforms(pass, width, height)?),
+                        contents: bytemuck::cast_slice(&pack_effect_uniforms(pass, width, height)?),
                         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                     });
             let uniform_bind_group =
@@ -376,7 +440,7 @@ fn pack_effect_uniforms(
     pass: &EffectPass,
     width: u32,
     height: u32,
-) -> Result<EffectUniformBuffer, EffectsError> {
+) -> Result<Vec<f32>, EffectsError> {
     let shader = pass.shader.as_str();
     let spec = SHADERS
         .iter()
@@ -384,26 +448,26 @@ fn pack_effect_uniforms(
         .ok_or_else(|| EffectsError::UnknownEffectShader {
             shader: shader.to_string(),
         })?;
-    let mut buffer = EffectUniformBuffer {
-        resolution: [width as f32, height as f32],
-        direction: [0.0, 0.0],
-        scalars: [0.0; 4],
-        params: [0.0; MAX_PACKED_PARAMS],
-    };
+    let mut buffer = vec![0.0f32; HEADER_FLOATS + spec.param_vec4s * 4];
+    buffer[0] = width as f32;
+    buffer[1] = height as f32;
 
     match spec.layout {
         UniformLayout::GaussianBlur => {
             let sigma = read_number_uniform(pass, "u_sigma")?;
             let step = read_number_uniform(pass, "u_step")?;
-            buffer.direction = read_vec2_uniform(pass, "u_direction")?;
-            buffer.scalars = [sigma, step, 0.0, 0.0];
+            let direction = read_vec2_uniform(pass, "u_direction")?;
+            buffer[2] = direction[0];
+            buffer[3] = direction[1];
+            buffer[4] = sigma;
+            buffer[5] = step;
             reject_unknown_uniforms(pass, &["u_sigma", "u_step", "u_direction"])?;
         }
         UniformLayout::Packed(fields) => {
-            let mut offset = 0;
+            let mut offset = HEADER_FLOATS;
             for (name, components) in fields {
                 let values = read_uniform_components(pass, name, *components)?;
-                buffer.params[offset..offset + components].copy_from_slice(&values);
+                buffer[offset..offset + components].copy_from_slice(&values);
                 offset += components;
             }
             let names: Vec<&str> = fields.iter().map(|(name, _)| *name).collect();
@@ -534,8 +598,18 @@ mod tests {
         for spec in SHADERS {
             if let UniformLayout::Packed(fields) = spec.layout {
                 let total: usize = fields.iter().map(|(_, n)| n).sum();
-                assert!(total <= MAX_PACKED_PARAMS, "{} uses {total} params", spec.id);
+                assert!(total <= spec.param_vec4s * 4, "{} uses {total} params", spec.id);
             }
+            assert!(HEADER_FLOATS + spec.param_vec4s * 4 <= MAX_UNIFORM_FLOATS, "{} is too big", spec.id);
+            if matches!(spec.layout, UniformLayout::GaussianBlur) {
+                continue;
+            }
+            let declared = format!("params: array<vec4f, {}>", spec.param_vec4s);
+            assert!(
+                spec.source.contains(&declared),
+                "{} must declare `{declared}` to match its spec",
+                spec.id
+            );
         }
     }
 
@@ -549,11 +623,12 @@ mod tests {
                 ("u_shadow".into(), UniformValue::Number(0.1)),
                 ("u_edge_feather".into(), UniformValue::Number(0.2)),
                 ("u_spill".into(), UniformValue::Number(0.3)),
+                ("u_cleanup".into(), UniformValue::Number(0.4)),
             ]),
         };
         let buffer = pack_effect_uniforms(&pass, 1920, 1080).unwrap();
-        assert_eq!(buffer.resolution, [1920.0, 1080.0]);
-        assert_eq!(&buffer.params[..7], &[0.0, 1.0, 0.0, 0.5, 0.1, 0.2, 0.3]);
+        assert_eq!(&buffer[..2], &[1920.0, 1080.0]);
+        assert_eq!(&buffer[8..16], &[0.0, 1.0, 0.0, 0.5, 0.1, 0.2, 0.3, 0.4]);
     }
 
     #[test]

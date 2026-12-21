@@ -1,12 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import type { ParamValues } from "@/params";
+import type { ParamValue, ParamValues } from "@/params";
+import { ColorToolPanel, type ColorToolPanelProps } from "./color-tool-panels";
+import { AdjustPresetBar } from "./adjust-preset-bar";
 import type { Effect } from "@/effects/types";
 import type { EffectElement, VisualElement } from "@/timeline";
 import { effectsRegistry } from "@/effects";
 import { useEditor } from "@/editor/use-editor";
 import { useElementPreview } from "@/timeline/hooks/use-element-preview";
+import { findTrackInSceneTracks } from "@/timeline";
 import {
 	Section,
 	SectionContent,
@@ -137,6 +140,40 @@ export function ClipEffectsTab({
 			previewUpdates({ effects: updatedEffects });
 		};
 
+	/** Reads effects fresh from the preview tracks, so several writes in one event stack up. */
+	const currentEffects = (): Effect[] => {
+		const tracks = editor.timeline.getPreviewTracks() ?? editor.scenes.getActiveScene().tracks;
+		const live = findTrackInSceneTracks({ tracks, trackId })?.elements.find(
+			(candidate) => candidate.id === element.id,
+		) as VisualElement | undefined;
+		return live?.effects ?? effects;
+	};
+
+	const buildPanelControls = (
+		effectId: string,
+	): Pick<ColorToolPanelProps, "setParams" | "previewEnabled" | "discardPreview"> => {
+		let pending: Effect[] | null = null;
+		const patchEffect = (patch: (effect: Effect) => Effect) => {
+			const base = pending ?? currentEffects();
+			pending = base.map((existing) => (existing.id === effectId ? patch(existing) : existing));
+			previewUpdates({ effects: pending });
+			queueMicrotask(() => {
+				pending = null;
+			});
+		};
+		return {
+			setParams: (values, { commit: shouldCommit }) => {
+				patchEffect((existing) => ({
+					...existing,
+					params: { ...existing.params, ...(values as Record<string, ParamValue>) },
+				}));
+				if (shouldCommit) commit();
+			},
+			previewEnabled: (enabled) => patchEffect((existing) => ({ ...existing, enabled })),
+			discardPreview: () => editor.timeline.discardPreview(),
+		};
+	};
+
 	const handleDragStart = ({ index }: { index: number }) => setDragIndex(index);
 
 	const handleDragOver = ({
@@ -207,6 +244,7 @@ export function ClipEffectsTab({
 									renderParams={getRenderParams({ effectId: effect.id })}
 									previewParam={buildPreviewParam(effect.id)}
 									onCommit={commit}
+									panelControls={buildPanelControls(effect.id)}
 									keyframeContext={keyframeContext}
 									onToggle={() =>
 										editor.timeline.toggleClipEffect({
@@ -228,6 +266,7 @@ export function ClipEffectsTab({
 					})}
 				</ul>
 			)}
+			<AdjustPresetBar element={element} trackId={trackId} />
 		</div>
 	);
 }
@@ -267,11 +306,13 @@ function EffectSection({
 	onToggle,
 	onRemove,
 	keyframeContext,
+	panelControls,
 }: {
 	effect: Effect;
 	renderParams: ParamValues;
 	previewParam: (key: string) => (value: number | string | boolean) => void;
 	onCommit: () => void;
+	panelControls?: Pick<ColorToolPanelProps, "setParams" | "previewEnabled" | "discardPreview">;
 	onToggle?: () => void;
 	onRemove?: () => void;
 	keyframeContext?: ClipEffectKeyframeContext;
@@ -284,6 +325,23 @@ function EffectSection({
 				localTime: keyframeContext.localTime,
 			})
 		: [];
+
+	const renderParamField = (param: ParamDefinition) =>
+		keyframeContext && param.keyframable !== false ? (
+			<ClipEffectParamField
+				effect={effect}
+				param={param}
+				baseValue={renderParams[param.key] ?? param.default}
+				context={keyframeContext}
+			/>
+		) : (
+			<PropertyParamField
+				param={param}
+				value={renderParams[param.key] ?? param.default}
+				onPreview={previewParam(param.key)}
+				onCommit={onCommit}
+			/>
+		);
 
 	return (
 		<Section
@@ -338,30 +396,32 @@ function EffectSection({
 			<SectionContent
 				className={cn("p-0", onToggle && !effect.enabled && "opacity-50")}
 			>
-				<SectionFields>
-					{definition.params.map((param) => (
-						<div key={param.key} className="flex flex-col gap-3.5">
-							<div className="px-4">
-								{keyframeContext && param.keyframable !== false ? (
-									<ClipEffectParamField
-										effect={effect}
-										param={param}
-										baseValue={renderParams[param.key] ?? param.default}
-										context={keyframeContext}
-									/>
-								) : (
-									<PropertyParamField
-										param={param}
-										value={renderParams[param.key] ?? param.default}
-										onPreview={previewParam(param.key)}
-										onCommit={onCommit}
-									/>
-								)}
+				{definition.panel && panelControls ? (
+					<ColorToolPanel
+						panel={definition.panel}
+						effect={effect}
+						params={Object.fromEntries(
+							definition.params.map((param) => [
+								param.key,
+								renderParams[param.key] ?? param.default,
+							]),
+						)}
+						renderField={(key) => {
+							const param = definition.params.find((entry) => entry.key === key);
+							return param ? renderParamField(param) : null;
+						}}
+						{...panelControls}
+					/>
+				) : (
+					<SectionFields>
+						{definition.params.map((param) => (
+							<div key={param.key} className="flex flex-col gap-3.5">
+								<div className="px-4">{renderParamField(param)}</div>
+								<Separator />
 							</div>
-							<Separator />
-						</div>
-					))}
-				</SectionFields>
+						))}
+					</SectionFields>
+				)}
 			</SectionContent>
 		</Section>
 	);

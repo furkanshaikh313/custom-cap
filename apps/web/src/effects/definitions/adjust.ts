@@ -4,21 +4,28 @@ import { readUnitParam } from "./param-utils";
 
 export const COLOR_ADJUST_SHADER = "color-adjust";
 
-/** Shader uniform ← param key. Order matches the color-adjust shader table in Rust. */
+/** Shader uniform ← param key, in panel order (uniforms are matched by name in Rust). */
 const ADJUST_FIELDS = [
-	{ uniform: "u_brightness", key: "brightness", label: "Brightness", bipolar: true },
-	{ uniform: "u_contrast", key: "contrast", label: "Contrast", bipolar: true },
-	{ uniform: "u_saturation", key: "saturation", label: "Saturation", bipolar: true },
-	{ uniform: "u_exposure", key: "exposure", label: "Exposure", bipolar: true },
+	// Color
 	{ uniform: "u_temperature", key: "temperature", label: "Temperature", bipolar: true },
 	{ uniform: "u_tint", key: "tint", label: "Tint", bipolar: true },
+	{ uniform: "u_saturation", key: "saturation", label: "Saturation", bipolar: true },
+	{ uniform: "u_vibrance", key: "vibrance", label: "Vibrance", bipolar: true },
+	// Lightness
+	{ uniform: "u_exposure", key: "exposure", label: "Exposure", bipolar: true },
+	{ uniform: "u_brightness", key: "brightness", label: "Brightness", bipolar: true },
+	{ uniform: "u_contrast", key: "contrast", label: "Contrast", bipolar: true },
 	{ uniform: "u_highlights", key: "highlights", label: "Highlights", bipolar: true },
 	{ uniform: "u_shadows", key: "shadows", label: "Shadows", bipolar: true },
-	{ uniform: "u_vibrance", key: "vibrance", label: "Vibrance", bipolar: true },
-	{ uniform: "u_vignette", key: "vignette", label: "Vignette", bipolar: true },
+	{ uniform: "u_whites", key: "whites", label: "Whites", bipolar: true },
+	{ uniform: "u_blacks", key: "blacks", label: "Blacks", bipolar: true },
+	{ uniform: "u_brilliance", key: "brilliance", label: "Brilliance", bipolar: true },
+	// Effects
 	{ uniform: "u_sharpen", key: "sharpen", label: "Sharpen", bipolar: false },
-	{ uniform: "u_fade", key: "fade", label: "Fade", bipolar: false },
+	{ uniform: "u_clarity", key: "clarity", label: "Clarity", bipolar: true },
 	{ uniform: "u_grain", key: "grain", label: "Grain", bipolar: false },
+	{ uniform: "u_fade", key: "fade", label: "Fade", bipolar: false },
+	{ uniform: "u_vignette", key: "vignette", label: "Vignette", bipolar: true },
 ] as const;
 
 export const adjustEffectDefinition: EffectDefinition = {

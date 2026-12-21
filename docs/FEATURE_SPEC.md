@@ -160,3 +160,29 @@ panels now load; Filters/Transitions/Effects libraries are still online-only and
 - Build note: the WASM build needs Rust 1.88 (`RUSTUP_TOOLCHAIN=1.88.0-x86_64-pc-windows-msvc`), and
   the built `rust/wasm/pkg` files must be copied into the installed `opencut-wasm` package.
 
+### 2026-12-21: Adjust and chroma key gaps closed
+Built from the gaps the Phase 1 CapCut re-check found:
+- **Adjust** gains Whites, Blacks, Brilliance and Clarity, and its sliders follow CapCut's order
+  (Color, Lightness, Effects). Existing projects keep their values (params are matched by name).
+- **HSL** (new adjustment): 8 colour swatches (red to magenta) with Hue, Saturation and Brightness
+  each, keyframable, plus an eyedropper that selects the nearest swatch.
+- **Curves** (new adjustment): Luma, Red, Green and Blue curves. Click to add a point, drag to move,
+  double-click or right-click to remove; an eyedropper adds a point at the picked colour. Curves are
+  smooth monotone splines sampled to 15 points per channel for the shader.
+- **Color wheel** (new adjustment): Shadows, Midtones, Highlights and Offset wheels with a puck,
+  a brightness slider and RGB readouts, plus Intensity. Lift/gamma/gain/offset maths.
+- **LUT** (new adjustment): import any 3D `.cube` file (resampled to 17^3 and stored in the project),
+  Intensity, and Protect skin tone. LUT tables are passed to the shader as uniforms, so shaders can
+  now declare their own uniform capacity (`param_vec4s`) instead of the fixed 16 floats.
+- **Save as preset / Apply to all**: saves every adjustment effect on the clip as a named preset
+  (stored in the browser) and applies presets or the current look to every clip.
+- **Chroma key** now works like CapCut's: nothing is keyed until a colour is picked with the
+  eyedropper (the clip is shown un-keyed while picking), the sliders stay disabled until then,
+  defaults are Intensity 20 and Feather edge 0, and there is a new Clean up edge slider. Spill
+  removal is kept as an extra.
+
+Still different from CapCut: these live as separate effects in the Adjustment library rather than
+as tabs inside one Adjust panel, presets are not yet listed in the Adjustment library, and LUTs must
+be imported (no bundled LUT list). The screen eyedropper uses the browser's EyeDropper API; where
+that is missing it falls back to a colour dialog.
+

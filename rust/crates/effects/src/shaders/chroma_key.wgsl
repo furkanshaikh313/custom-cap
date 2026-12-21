@@ -25,7 +25,7 @@ fn luma(rgb: vec3f) -> f32 {
 
 // Chroma key. Params:
 // 0..2 key colour (sRGB, 0..1), 3 intensity (0..1), 4 shadow (0..1),
-// 5 edge feather (0..1), 6 spill suppression (0..1).
+// 5 edge feather (0..1), 6 spill suppression (0..1), 7 clean up edge (0..1).
 
 fn to_cbcr(rgb: vec3f) -> vec2f {
     let cb = -0.168736 * rgb.r - 0.331264 * rgb.g + 0.5 * rgb.b;
@@ -49,6 +49,7 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4f {
     let shadow = param(4u);
     let feather = param(5u);
     let spill = param(6u);
+    let cleanup = param(7u);
 
     if (intensity <= 0.0 || source.a <= 0.0) {
         return source;
@@ -63,7 +64,10 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4f {
     // `softness` widens the transition band for smoother edges.
     let threshold = intensity * 0.35;
     let softness = max(feather * 0.25, 0.002);
-    let keep = smoothstep(threshold, threshold + softness, distance_to_key);
+    var keep = smoothstep(threshold, threshold + softness, distance_to_key);
+    // Clean up edge: choke the semi-transparent fringe left around the subject.
+    let choke = cleanup * 0.8;
+    keep = clamp((keep - choke) / max(1.0 - choke, 0.0001), 0.0, 1.0);
 
     // Shadow: keep darkened parts of the backdrop as semi-transparent black.
     let key_luma = max(luma(key), 0.01);

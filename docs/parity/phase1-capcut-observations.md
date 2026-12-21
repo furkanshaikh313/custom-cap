@@ -51,3 +51,9 @@ common film-look families: bleach bypass, cross process, two/three-strip, teal &
 All looks and transitions are original implementations; only generic industry names are shared.
 - Transitions: 21 → 50 (Basic 4, Dissolve 4, Slide/Motion 11, Wipe 16, Iris 8, Shape 2, Camera 3, Effects 2).
 - Filters: 32 → 69 (new Stylized group; more Film, Cinematic, Mono, Scenery, Portrait looks).
+
+### Follow-up (same day): gaps built
+Adjust Whites/Blacks/Brilliance/Clarity, HSL, Curves, Color wheel, LUT with skin protection, Save as
+preset, Apply to all, and the picker-first chroma key with CapCut's defaults and Clean up edge are now
+implemented. See FEATURE_SPEC "Adjust and chroma key gaps closed" for what still differs.
+

@@ -66,14 +66,14 @@ describe("effect definitions", () => {
 		expect(pass.uniforms.u_key_color).toEqual([0, 0, 1]);
 		expect(pass.uniforms.u_intensity).toBeCloseTo(0.5);
 		expect(Object.keys(pass.uniforms).sort()).toEqual(
-			["u_edge_feather", "u_intensity", "u_key_color", "u_shadow", "u_spill"],
+			["u_cleanup", "u_edge_feather", "u_intensity", "u_key_color", "u_shadow", "u_spill"],
 		);
 	});
 
 	test("adjust maps every slider to a unit uniform", () => {
 		const [pass] = passesFor(adjustEffectDefinition, { contrast: -50, grain: 100 });
 		expect(pass.shader).toBe("color-adjust");
-		expect(Object.keys(pass.uniforms)).toHaveLength(13);
+		expect(Object.keys(pass.uniforms)).toHaveLength(17);
 		expect(pass.uniforms.u_contrast).toBeCloseTo(-0.5);
 		expect(pass.uniforms.u_grain).toBeCloseTo(1);
 		expect(pass.uniforms.u_brightness).toBe(0);
