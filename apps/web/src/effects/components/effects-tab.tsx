@@ -26,6 +26,21 @@ import {
 import { cn } from "@/utils/ui";
 import { Separator } from "@/components/ui/separator";
 import { useAssetsPanelStore } from "@/components/editor/panels/assets/assets-panel-store";
+import { resolveAnimationPathValueAtTime } from "@/animation";
+import { buildEffectParamPath } from "@/animation/effect-param-channel";
+import { useElementPlayhead } from "@/components/editor/panels/properties/hooks/use-element-playhead";
+import { useKeyframedParamProperty } from "@/components/editor/panels/properties/hooks/use-keyframed-param-property";
+import { KeyframeNavigator } from "@/keyframes/components/keyframe-navigator";
+import { buildEffectParamEntries } from "@/keyframes/group";
+import type { ParamDefinition } from "@/params";
+import type { MediaTime } from "@/wasm";
+
+interface ClipEffectKeyframeContext {
+	element: VisualElement;
+	trackId: string;
+	localTime: MediaTime;
+	isPlayheadWithinElementRange: boolean;
+}
 
 export function StandaloneEffectTab({
 	element,
@@ -85,6 +100,16 @@ export function ClipEffectsTab({
 	});
 
 	const effects: Effect[] = element.effects ?? [];
+	const { localTime, isPlayheadWithinElementRange } = useElementPlayhead({
+		startTime: element.startTime,
+		duration: element.duration,
+	});
+	const keyframeContext: ClipEffectKeyframeContext = {
+		element,
+		trackId,
+		localTime,
+		isPlayheadWithinElementRange,
+	};
 
 	const getRenderParams = ({ effectId }: { effectId: string }): ParamValues => {
 		return (
@@ -179,6 +204,7 @@ export function ClipEffectsTab({
 									renderParams={getRenderParams({ effectId: effect.id })}
 									previewParam={buildPreviewParam(effect.id)}
 									onCommit={commit}
+									keyframeContext={keyframeContext}
 									onToggle={() =>
 										editor.timeline.toggleClipEffect({
 											trackId,
@@ -237,6 +263,7 @@ function EffectSection({
 	onCommit,
 	onToggle,
 	onRemove,
+	keyframeContext,
 }: {
 	effect: Effect;
 	renderParams: ParamValues;
@@ -244,8 +271,16 @@ function EffectSection({
 	onCommit: () => void;
 	onToggle?: () => void;
 	onRemove?: () => void;
+	keyframeContext?: ClipEffectKeyframeContext;
 }) {
 	const definition = effectsRegistry.get(effect.type);
+	const keyframeEntries = keyframeContext
+		? buildEffectParamEntries({
+				element: keyframeContext.element,
+				effect,
+				localTime: keyframeContext.localTime,
+			})
+		: [];
 
 	return (
 		<Section
@@ -257,6 +292,18 @@ function EffectSection({
 				trailing={
 					onToggle && (
 						<div className="flex items-center gap-1">
+							{keyframeContext && keyframeEntries.length > 0 && (
+								<KeyframeNavigator
+									element={keyframeContext.element}
+									trackId={keyframeContext.trackId}
+									entries={keyframeEntries}
+									localTime={keyframeContext.localTime}
+									isPlayheadWithinElementRange={
+										keyframeContext.isPlayheadWithinElementRange
+									}
+									label={definition.name}
+								/>
+							)}
 							<Button
 								variant={effect.enabled ? "secondary" : "ghost"}
 								size="icon"
@@ -292,12 +339,21 @@ function EffectSection({
 					{definition.params.map((param) => (
 						<div key={param.key} className="flex flex-col gap-3.5">
 							<div className="px-4">
-								<PropertyParamField
-									param={param}
-									value={renderParams[param.key] ?? param.default}
-									onPreview={previewParam(param.key)}
-									onCommit={onCommit}
-								/>
+								{keyframeContext && param.keyframable !== false ? (
+									<ClipEffectParamField
+										effect={effect}
+										param={param}
+										baseValue={renderParams[param.key] ?? param.default}
+										context={keyframeContext}
+									/>
+								) : (
+									<PropertyParamField
+										param={param}
+										value={renderParams[param.key] ?? param.default}
+										onPreview={previewParam(param.key)}
+										onCommit={onCommit}
+									/>
+								)}
 							</div>
 							<Separator />
 						</div>
@@ -305,5 +361,61 @@ function EffectSection({
 				</SectionFields>
 			</SectionContent>
 		</Section>
+	);
+}
+
+/** A clip effect parameter with a keyframe toggle, like the Transform fields. */
+function ClipEffectParamField({
+	effect,
+	param,
+	baseValue,
+	context,
+}: {
+	effect: Effect;
+	param: ParamDefinition;
+	baseValue: number | string | boolean;
+	context: ClipEffectKeyframeContext;
+}) {
+	const { element, trackId, localTime, isPlayheadWithinElementRange } = context;
+	const propertyPath = buildEffectParamPath({
+		effectId: effect.id,
+		paramKey: param.key,
+	});
+	const resolvedValue = resolveAnimationPathValueAtTime({
+		animations: element.animations,
+		propertyPath,
+		localTime,
+		fallbackValue: baseValue,
+	});
+	const animatedParam = useKeyframedParamProperty({
+		param,
+		trackId,
+		elementId: element.id,
+		animations: element.animations,
+		propertyPath,
+		localTime,
+		isPlayheadWithinElementRange,
+		resolvedValue,
+		buildBaseUpdates: ({ value }) => ({
+			effects: (element.effects ?? []).map((existing) =>
+				existing.id !== effect.id
+					? existing
+					: { ...existing, params: { ...existing.params, [param.key]: value } },
+			),
+		}),
+	});
+
+	return (
+		<PropertyParamField
+			param={param}
+			value={resolvedValue}
+			onPreview={animatedParam.onPreview}
+			onCommit={animatedParam.onCommit}
+			keyframe={{
+				isActive: animatedParam.isKeyframedAtTime,
+				isDisabled: !isPlayheadWithinElementRange,
+				onToggle: animatedParam.toggleKeyframe,
+			}}
+		/>
 	);
 }

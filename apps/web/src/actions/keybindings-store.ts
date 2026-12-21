@@ -198,13 +198,41 @@ export const useKeybindingsStore = create<KeybindingsState>()(
 				>;
 				return {
 					...current,
-					keybindings: new Map(typedEntries),
+					keybindings: mergeWithDefaultShortcuts({
+						persisted: new Map(typedEntries),
+						isCustomized: persisted.isCustomized,
+					}),
 					isCustomized: persisted.isCustomized,
 				};
 			},
 		},
 	),
 );
+
+/**
+ * Saved keybindings must not hide shortcuts for actions added later.
+ * Users who never customised get the current defaults; customised setups
+ * keep their bindings and only gain defaults for actions that have no
+ * binding yet, on keys that are still free.
+ */
+function mergeWithDefaultShortcuts({
+	persisted,
+	isCustomized,
+}: {
+	persisted: Map<ShortcutKey, TActionWithOptionalArgs>;
+	isCustomized: boolean;
+}): Map<ShortcutKey, TActionWithOptionalArgs> {
+	const defaults = getDefaultShortcuts();
+	if (!isCustomized) return defaults;
+	const merged = new Map(persisted);
+	const boundActions = new Set(persisted.values());
+	for (const [key, action] of defaults) {
+		if (!boundActions.has(action) && !merged.has(key)) {
+			merged.set(key, action);
+		}
+	}
+	return merged;
+}
 
 function generateKeybindingString(ev: KeyboardEvent): ShortcutKey | null {
 	const target = ev.target;

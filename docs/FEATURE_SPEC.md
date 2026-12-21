@@ -108,3 +108,20 @@ machine (screenshots + notes in `parity/<feature>.md`), then check ours against 
   of a Bullet curve showed the expected source frames; split, undo/redo and point dragging work.
 - Open: curve-aware filmstrip thumbnails; keeping pitch on curves; audio checked only by unit tests,
   not by ear; keyframe UX (rest of Phase 2); CapCut parity check of preset shapes.
+
+### 2026-12-21: Phase 2, part 2: keyframe controls
+- Upstream already had per-property keyframe toggles, timeline keyframe diamonds (drag, select,
+  box-select), a bezier graph editor and ease presets. Added the missing CapCut-style controls:
+- **Clip effect keyframes**: every filter, Adjust and chroma key slider gets a keyframe toggle;
+  edits at the playhead write keyframes once a parameter is animated (the engine already supported
+  effect-param animation; the inspector didn't expose it).
+- **◀ ◆ ▶ keyframe navigator** at the top of Transform, Blending and Audio, and on each clip effect:
+  jump to the previous/next keyframe, or key all of that panel's properties at once (removes the
+  keyframes at the playhead if any exist).
+- **Shortcuts**: Alt+K keys (or un-keys) all properties of the selected clips at the playhead;
+  Alt+J / Alt+L jump to the previous / next keyframe. (Alt+arrows were avoided: browser back/forward.)
+- Fixed upstream bug: saved keybindings hid default shortcuts for newly added actions.
+- Verified in the browser: one-click keying of 5 transform properties, prev/next jumps, Scale X
+  and Adjust brightness keyframes render, shortcuts work, toggle-off + single undo restore.
+- Open: keyframes for masks and text style panels' navigator check; CapCut parity check of
+  keyframe ease names; keyframe copy/paste between clips.

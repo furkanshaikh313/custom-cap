@@ -26,6 +26,12 @@ import {
 	type ScopeEntry,
 } from "@/selection/scope";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
+import {
+	buildElementParamEntries,
+	seekToAdjacentKeyframe,
+	toggleKeyframeGroup,
+} from "@/keyframes/group";
+import { getElementLocalTime } from "@/animation";
 
 export function useEditorActions() {
 	const editor = useEditor();
@@ -433,6 +439,81 @@ export function useEditorActions() {
 		"toggle-elements-visibility-selected",
 		() => {
 			editor.timeline.toggleElementsVisibility({ elements: selectedElements });
+		},
+		undefined,
+	);
+
+	useActionHandler(
+		"toggle-keyframes-selected",
+		() => {
+			const playhead = editor.playback.getCurrentTime();
+			const targets = editor.timeline
+				.getElementsWithTracks({ elements: selectedElements })
+				.filter(
+					({ element }) =>
+						playhead >= element.startTime &&
+						playhead <= element.startTime + element.duration,
+				);
+			if (targets.length === 0) return;
+			const plans = targets.map(({ track, element }) => {
+				const localTime = mediaTime({
+					ticks: getElementLocalTime({
+						timelineTime: playhead,
+						elementStartTime: element.startTime,
+						elementDuration: element.duration,
+					}),
+				});
+				return {
+					track,
+					element,
+					localTime,
+					entries: buildElementParamEntries({ element, localTime }),
+				};
+			});
+			// Same rule as the inspector button: remove if anything is keyed here.
+			const anyKeyed = plans.some(({ entries }) =>
+				entries.some((entry) => entry.keyframeIdAtTime !== null),
+			);
+			for (const { track, element, localTime, entries } of plans) {
+				const relevant = anyKeyed
+					? entries.filter((entry) => entry.keyframeIdAtTime !== null)
+					: entries;
+				toggleKeyframeGroup({
+					editor,
+					trackId: track.id,
+					elementId: element.id,
+					entries: relevant,
+					localTime,
+				});
+			}
+		},
+		undefined,
+	);
+
+	useActionHandler(
+		"previous-keyframe",
+		() => {
+			seekToAdjacentKeyframe({
+				editor,
+				elements: editor.timeline
+					.getElementsWithTracks({ elements: selectedElements })
+					.map(({ element }) => element),
+				direction: "previous",
+			});
+		},
+		undefined,
+	);
+
+	useActionHandler(
+		"next-keyframe",
+		() => {
+			seekToAdjacentKeyframe({
+				editor,
+				elements: editor.timeline
+					.getElementsWithTracks({ elements: selectedElements })
+					.map(({ element }) => element),
+				direction: "next",
+			});
 		},
 		undefined,
 	);

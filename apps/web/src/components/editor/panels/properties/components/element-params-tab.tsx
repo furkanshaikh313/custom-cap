@@ -14,6 +14,8 @@ import {
 } from "@/params/registry";
 import type { TimelineElement } from "@/timeline";
 import type { MediaTime } from "@/wasm";
+import { KeyframeNavigator } from "@/keyframes/components/keyframe-navigator";
+import { buildElementParamEntries } from "@/keyframes/group";
 
 export function ElementParamsTab({
 	element,
@@ -34,11 +36,31 @@ export function ElementParamsTab({
 		(param) => !paramKeys || paramKeys.includes(param.key),
 	);
 	const baseValues = buildValues({ element, params });
+	const keyframeEntries = buildElementParamEntries({
+		element,
+		localTime,
+		paramKeys: params
+			.filter((param) => isVisible({ param, values: baseValues }))
+			.map((param) => param.key),
+	});
 
 	return (
 		<Section sectionKey={`${element.id}:${sectionKey}`}>
 			<SectionContent className="pt-4">
 				<SectionFields>
+					{keyframeEntries.length > 0 && (
+						<div className="-mt-1 flex items-center justify-between">
+							<span className="text-muted-foreground text-xs">Keyframes</span>
+							<KeyframeNavigator
+								element={element}
+								trackId={trackId}
+								entries={keyframeEntries}
+								localTime={localTime}
+								isPlayheadWithinElementRange={isPlayheadWithinElementRange}
+								label={sectionKey}
+							/>
+						</div>
+					)}
 					{params
 						.filter((param) => isVisible({ param, values: baseValues }))
 						.map((param) => (
