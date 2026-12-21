@@ -49,6 +49,19 @@ import { OcRippleIcon } from "@/components/icons";
 import { GraphEditorPopover } from "./graph-editor/popover";
 import { PopoverTrigger } from "@/components/ui/popover";
 import { useGraphEditorController } from "./graph-editor/use-controller";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuLabel,
+	DropdownMenuSeparator,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { setBeatMode, type BeatMode } from "@/audio-tools/mark-beats";
+import { MusicNote03Icon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { toast } from "sonner";
+import { useState } from "react";
+import type { AudioCapableElement } from "@/timeline/audio-state";
 
 export function TimelineToolbar({
 	zoomLevel,
@@ -127,6 +140,18 @@ function ToolbarLeftSection() {
 		isSourceAudioSeparated({
 			element: selectedElement.element,
 		});
+
+	const beatTarget =
+		selectedElement &&
+		(selectedElement.element.type === "audio" ||
+			(selectedElement.element.type === "video" &&
+				!!selectedMediaAsset &&
+				selectedMediaAsset.hasAudio !== false))
+			? {
+					trackId: selectedElement.track.id,
+					element: selectedElement.element as AudioCapableElement,
+				}
+			: null;
 
 	const handleAction = ({
 		action,
@@ -211,6 +236,7 @@ function ToolbarLeftSection() {
 					/>
 				</Tooltip>
 
+				<AutoBeatButton target={beatTarget} />
 				<GraphEditorPopover
 					open={graphEditor.open}
 					onOpenChange={graphEditor.onOpenChange}
@@ -242,6 +268,79 @@ function ToolbarLeftSection() {
 				</GraphEditorPopover>
 			</TooltipProvider>
 		</div>
+	);
+}
+
+const BEAT_OPTIONS: Array<{ mode: BeatMode; label: string; hint?: string }> = [
+	{ mode: "none", label: "None" },
+	{ mode: "beats1", label: "Beats 1", hint: "First beat of each bar" },
+	{ mode: "beats2", label: "Beats 2", hint: "Every beat" },
+];
+
+/** CapCut's "Auto mark beats" for the selected audio or video clip. */
+function AutoBeatButton({
+	target,
+}: {
+	target: { trackId: string; element: AudioCapableElement } | null;
+}) {
+	const editor = useEditor();
+	const [busy, setBusy] = useState(false);
+	const current: BeatMode = target?.element.beats?.mode ?? "none";
+
+	const choose = async (mode: BeatMode) => {
+		if (!target || mode === current) return;
+		setBusy(true);
+		try {
+			const result = await setBeatMode({ editor, ...target, mode });
+			if (result) {
+				toast.success(
+					`Marked ${result.mode === "beats1" ? result.downbeats.length : result.beats.length} beats (${Math.round(result.bpm)} BPM)`,
+				);
+			} else if (mode !== "none") {
+				toast.error("No beats found in this clip");
+			}
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "Couldn't analyse this clip");
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	const button = (
+		<ToolbarButton
+			icon={<HugeiconsIcon icon={MusicNote03Icon} />}
+			tooltip={busy ? "Marking beats…" : "Auto mark beats"}
+			disabled={!target || busy}
+			isActive={current !== "none"}
+			buttonWrapper={(trigger) => <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>}
+		/>
+	);
+
+	return (
+		<DropdownMenu>
+			{button}
+			<DropdownMenuContent align="start" className="w-52" data-auto-beats-menu>
+				<DropdownMenuLabel>Auto mark beats</DropdownMenuLabel>
+				<DropdownMenuSeparator />
+				{BEAT_OPTIONS.map((option) => (
+					<DropdownMenuItem
+						key={option.mode}
+						data-beat-mode={option.mode}
+						onSelect={() => void choose(option.mode)}
+					>
+						<span className="flex w-4 justify-center">
+							{current === option.mode && <HugeiconsIcon icon={Tick02Icon} size={14} />}
+						</span>
+						<span className="flex flex-col">
+							{option.label}
+							{option.hint && (
+								<span className="text-muted-foreground text-xs">{option.hint}</span>
+							)}
+						</span>
+					</DropdownMenuItem>
+				))}
+			</DropdownMenuContent>
+		</DropdownMenu>
 	);
 }
 

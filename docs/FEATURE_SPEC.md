@@ -52,7 +52,7 @@ GPU logic in Rust/WGSL (`rust/crates/{compositor,effects,masks,gpu,time}`) compi
 8. Beat detection (onset/tempo in Rust → WASM), beat markers on audio clips,
    "snap cuts to beats" and auto-place clips on beats.
 9. Noise reduction (RNNoise-style or spectral gating, in Rust/WASM), loudness normalisation,
-   voice enhance EQ preset, audio fades.
+   voice enhance EQ preset, audio fades. (Built in TypeScript in a worker instead; see the log.)
 
 ### Phase 4: Library and templates
 10. Asset library service: manifest format, categories, search, previews, license tracking.
@@ -185,4 +185,19 @@ Still different from CapCut: these live as separate effects in the Adjustment li
 as tabs inside one Adjust panel, presets are not yet listed in the Adjustment library, and LUTs must
 be imported (no bundled LUT list). The screen eyedropper uses the browser's EyeDropper API; where
 that is missing it falls back to a colour dialog.
+
+### 2026-12-21: Phase 3: audio (beats, cleanup, fades)
+CapCut notes: `docs/parity/phase3-audio-capcut-observations.md`.
+- **Auto mark beats** (timeline toolbar, music note): None / Beats 1 (first beat of each bar) /
+  Beats 2 (every beat), on audio clips and videos with sound. Tempo comes from band-wise onset
+  strength and autocorrelation; each beat snaps to the nearest hit; bar starts prefer the kick and a
+  snare on beats 2 and 4. Markers are drawn on the clip's top edge, follow trims and speed changes,
+  and are snap points.
+- **Audio panel** gains Fade in, Fade out, Normalize loudness (-14 LUFS, BS.1770), Enhance voice
+  (+ Intensity, default 75) and Reduce noise (spectral gating with a learned noise floor).
+- Cleanup runs in a worker and is cached per source and settings; playback and export both use it.
+- Code: `apps/web/src/audio-tools/` (beats, cleanup, filters, fft, fades, worker), with 18 unit tests.
+
+Still different from CapCut: the beat at 0 s is not marked, Fill channel and Voice changer are not
+built, and AI tools (Isolate voice, Audio translator, Transcript) are left out on purpose.
 

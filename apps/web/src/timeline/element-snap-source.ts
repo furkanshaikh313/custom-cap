@@ -1,6 +1,7 @@
 import type { SceneTracks } from "@/timeline";
 import type { SnapPoint } from "@/timeline/snapping";
 import { addMediaTime } from "@/wasm";
+import { getTimelineBeatTimes } from "@/audio-tools/beat-markers";
 
 export function getElementEdgeSnapPoints({
 	tracks,
@@ -32,6 +33,12 @@ export function getElementEdgeSnapPoints({
 					trackId: track.id,
 				},
 			);
+			// Beat markers pull clips, the playhead and edits onto the beat.
+			if (element.type === "audio" || element.type === "video") {
+				for (const time of getTimelineBeatTimes(element)) {
+					snapPoints.push({ time, type: "beat", elementId: element.id, trackId: track.id });
+				}
+			}
 		}
 	}
 

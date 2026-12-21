@@ -5,6 +5,7 @@ import { useEditor } from "@/editor/use-editor";
 import { useAssetsPanelStore } from "@/components/editor/panels/assets/assets-panel-store";
 import { AudioWaveform, WAVEFORM_GAIN_SAMPLE_COUNT } from "./audio-waveform";
 import { AudioVolumeLine } from "./audio-volume-line";
+import { getClipBeatTimes } from "@/audio-tools/beat-markers";
 import { useElementPreview } from "@/timeline/hooks/use-element-preview";
 import {
 	useKeyframeDrag,
@@ -432,6 +433,13 @@ export function TimelineElement({
 							onResizeStart={onResizeStart}
 							isDropTarget={isDropTarget}
 						/>
+						{(renderElement.type === "audio" || renderElement.type === "video") &&
+							renderElement.beats && (
+								<BeatMarkerDots
+									element={renderElement}
+									pixelsPerSecond={timelinePixelsPerSecond}
+								/>
+							)}
 						{isSelected && (
 							<div
 								className="pointer-events-none absolute inset-x-0 top-0 overflow-hidden"
@@ -1041,6 +1049,29 @@ function GraphicElementContent({
 				unoptimized
 			/>
 			<span className="truncate text-xs text-white">{element.name}</span>
+		</div>
+	);
+}
+
+/** CapCut-style beat markers: small squares along the clip's top edge. */
+function BeatMarkerDots({
+	element,
+	pixelsPerSecond,
+}: {
+	element: AudioElement | VideoElement;
+	pixelsPerSecond: number;
+}) {
+	const times = useMemo(() => getClipBeatTimes(element), [element]);
+	return (
+		<div className="pointer-events-none absolute inset-x-0 top-0 h-0" data-beat-markers={times.length}>
+			{times.map((time) => (
+				<span
+					key={time}
+					data-beat-marker
+					className="absolute top-0 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-[1px] bg-cyan-400 ring-1 ring-black/40"
+					style={{ left: `${time * pixelsPerSecond}px` }}
+				/>
+			))}
 		</div>
 	);
 }

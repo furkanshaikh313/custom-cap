@@ -1,3 +1,4 @@
+import { cleanupCacheKey, getCleanedBuffer, hasCleanup, readCleanupSettings } from "@/audio-tools/clip-cleanup";
 import type { EditorCore } from "@/core";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { clampRetimeRate, shouldMaintainPitch } from "@/retime/rate";
@@ -460,6 +461,7 @@ export class AudioManager {
 		clip: AudioClipSource;
 	}): boolean {
 		return (
+			hasCleanup(clip.timelineElement) ||
 			this.hasCurveRetime({ clip }) ||
 			hasAnimatedVolume({ element: clip.timelineElement }) ||
 			shouldMaintainPitch({
@@ -529,6 +531,7 @@ export class AudioManager {
 			trimStart: clip.trimStart,
 			trimEnd: clip.trimEnd,
 			retime: clip.retime ?? null,
+			cleanup: cleanupCacheKey(readCleanupSettings(clip.timelineElement)),
 		});
 	}
 
@@ -549,10 +552,14 @@ export class AudioManager {
 				return null;
 			}
 
-			const decodedBuffer = await this.getDecodedBuffer({ clip });
-			if (!decodedBuffer) {
+			const rawBuffer = await this.getDecodedBuffer({ clip });
+			if (!rawBuffer) {
 				return null;
 			}
+			const decodedBuffer = await getCleanedBuffer(
+				rawBuffer,
+				readCleanupSettings(clip.timelineElement),
+			);
 
 			return await renderRetimedBuffer({
 				audioContext,

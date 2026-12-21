@@ -89,10 +89,20 @@ export interface RetimeConfig {
 	curve?: SpeedCurve;
 }
 
+/** Auto-marked beats ("Auto mark beats"), in seconds of the source media. */
+export interface BeatMarkers {
+	/** "beats1" shows the first beat of each bar, "beats2" every beat (CapCut's names). */
+	mode: "beats1" | "beats2";
+	bpm: number;
+	beats: number[];
+	downbeats: number[];
+}
+
 interface BaseAudioElement extends BaseTimelineElement {
 	type: "audio";
 	buffer?: AudioBuffer;
 	retime?: RetimeConfig;
+	beats?: BeatMarkers;
 }
 
 export interface UploadAudioElement extends BaseAudioElement {
@@ -125,6 +135,7 @@ export interface VideoElement extends BaseTimelineElement {
 	isSourceAudioEnabled?: boolean;
 	hidden?: boolean;
 	retime?: RetimeConfig;
+	beats?: BeatMarkers;
 	effects?: Effect[];
 	masks?: Mask[];
 	/** Transition into this clip from the clip that ends where it starts. */

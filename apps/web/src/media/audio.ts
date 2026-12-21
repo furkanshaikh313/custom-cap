@@ -1,3 +1,4 @@
+import { getCleanedBuffer, readCleanupSettings } from "@/audio-tools/clip-cleanup";
 import type {
 	AudioElement,
 	VideoElement,
@@ -159,7 +160,11 @@ export async function collectAudioElements({
 					element,
 					mediaMap,
 					audioContext,
-				}).then((audioBuffer) => {
+				})
+					.then((audioBuffer) =>
+						audioBuffer ? getCleanedBuffer(audioBuffer, readCleanupSettings(element)) : null,
+					)
+					.then((audioBuffer) => {
 					if (!audioBuffer) return null;
 					return {
 						timelineElement: element,
@@ -188,7 +193,11 @@ export async function collectAudioElements({
 				resolveAudioBufferForAsset({
 					asset: mediaAsset,
 					audioContext,
-				}).then((audioBuffer) => {
+				})
+					.then((audioBuffer) =>
+						audioBuffer ? getCleanedBuffer(audioBuffer, readCleanupSettings(element)) : null,
+					)
+					.then((audioBuffer) => {
 					if (!audioBuffer) return null;
 					return {
 						timelineElement: element,
@@ -216,6 +225,28 @@ export async function collectAudioElements({
 		if (element) audioElements.push(element);
 	}
 	return audioElements;
+}
+
+/** Decodes the audio a clip plays (audio clip or video's own sound), for analysis. */
+export async function decodeElementAudio({
+	element,
+	mediaAssets,
+}: {
+	element: AudioCapableElement;
+	mediaAssets: MediaAsset[];
+}): Promise<AudioBuffer | null> {
+	const audioContext = createAudioContext();
+	try {
+		if (element.type === "audio") {
+			const mediaMap = new Map(mediaAssets.map((asset) => [asset.id, asset]));
+			return await resolveAudioBufferForElement({ element, mediaMap, audioContext });
+		}
+		const asset = mediaAssets.find((candidate) => candidate.id === element.mediaId);
+		if (!asset || !mediaSupportsAudio({ media: asset })) return null;
+		return await resolveAudioBufferForAsset({ asset, audioContext });
+	} finally {
+		void audioContext.close();
+	}
 }
 
 async function resolveAudioBufferForElement({

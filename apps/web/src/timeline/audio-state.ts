@@ -1,4 +1,5 @@
 import { hasKeyframesForPath } from "@/animation/keyframe-query";
+import { fadeGainAt, resolveFades } from "@/audio-tools/fades";
 import { resolveNumberAtTime } from "@/animation/values";
 import { VOLUME_DB_MAX, VOLUME_DB_MIN } from "./audio-constants";
 import type { TimelineElement } from "./types";
@@ -38,11 +39,33 @@ export function isElementMuted({
 	return element.params.muted === true;
 }
 
+/** Fade in / out lengths in seconds, clamped so they never overlap. */
+export function getElementFades({
+	element,
+}: {
+	element: AudioCapableElement;
+}): { fadeIn: number; fadeOut: number } {
+	return resolveFades(element.params, element.duration / TICKS_PER_SECOND);
+}
+
+/** Gain multiplier (0..1) from the clip's fades at a local time in seconds. */
+export function getFadeGain({
+	element,
+	localTime,
+}: {
+	element: AudioCapableElement;
+	localTime: number;
+}): number {
+	return fadeGainAt(element.params, element.duration / TICKS_PER_SECOND, localTime);
+}
+
 export function hasAnimatedVolume({
 	element,
 }: {
 	element: AudioCapableElement;
 }): boolean {
+	const { fadeIn, fadeOut } = getElementFades({ element });
+	if (fadeIn > 0 || fadeOut > 0) return true;
 	return hasKeyframesForPath({
 		animations: element.animations,
 		propertyPath: "volume",
@@ -71,7 +94,7 @@ export function resolveEffectiveAudioGain({
 		localTime: Math.round(localTime * TICKS_PER_SECOND),
 	});
 
-	return dBToLinear(resolvedDb);
+	return dBToLinear(resolvedDb) * getFadeGain({ element, localTime });
 }
 
 export function buildWaveformGainSamples({
