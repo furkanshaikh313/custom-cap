@@ -90,3 +90,21 @@ machine (screenshots + notes in `parity/<feature>.md`), then check ours against 
   (color-fade, transition-wipe, transition-iris, glitch); exports use the same path.
 - Open: use real source handles instead of held frames; drag-and-drop a transition onto a cut;
   timeline marker sized to the transition length; CapCut parity check of names/defaults.
+
+### 2026-12-21: Phase 2, part 1: speed curves
+- Done: **speed curves** in the Speed inspector (Normal / Curve modes). 8 original presets
+  (Montage, Hero, Bullet, Jump Cut, Flash In, Flash Out, Ramp Up, Ramp Down), None and Custom.
+- Curve editor: drag points (speed 0.1x-10x on a log scale, snaps to 1x), double-click to add or
+  remove points, live playhead line, duration and average speed readout; ∿ badge on the clip.
+- Model: `retime.curve = { points: [{x, rate}], sourceSpan, preset? }`; `x` is position in the
+  visible source footage. Monotone cubic in log2(speed); time mapping integrates 1/speed through a
+  1024-step lookup table. `retime.rate` holds the average speed.
+- Video frames, audio playback, audio export and waveforms all follow the curve (curved audio
+  changes pitch with speed). Split cuts the curve; trimming stretches it over the new footage.
+- Slowing a clip now pushes the clips after it on the same track instead of overlapping them
+  (upstream left them overlapping, even for constant speed).
+- Also fixed: a few Phase 1 transition types that failed the stricter local `MediaTime` typing.
+- Verified in the browser with a burned-in timestamp clip: frames at 0.75s / 10.05s / 15s / 19.9s
+  of a Bullet curve showed the expected source frames; split, undo/redo and point dragging work.
+- Open: curve-aware filmstrip thumbnails; keeping pitch on curves; audio checked only by unit tests,
+  not by ear; keyframe UX (rest of Phase 2); CapCut parity check of preset shapes.

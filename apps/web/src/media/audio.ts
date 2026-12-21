@@ -18,7 +18,11 @@ import { doesElementHaveEnabledAudio } from "@/timeline/audio-separation";
 import { canElementHaveAudio, hasMediaId } from "@/timeline/element-utils";
 import { canTrackHaveAudio } from "@/timeline";
 import { mediaSupportsAudio } from "@/media/media-utils";
-import { getSourceTimeAtClipTime, renderRetimedBuffer } from "@/retime";
+import {
+	getSourceTimeAtClipTime,
+	renderRetimedBuffer,
+	retimeInSeconds,
+} from "@/retime";
 import { Input, ALL_FORMATS, BlobSource, AudioBufferSink } from "mediabunny";
 import { TICKS_PER_SECOND } from "@/wasm";
 import {
@@ -170,7 +174,7 @@ export async function collectAudioElements({
 							localTime: 0,
 						}),
 						muted: isElementMuted({ element }),
-						retime: element.retime,
+						retime: retimeInSeconds({ retime: element.retime, ticksPerSecond: TICKS_PER_SECOND }),
 					};
 				}),
 			);
@@ -199,7 +203,7 @@ export async function collectAudioElements({
 							localTime: 0,
 						}),
 						muted: isElementMuted({ element }),
-						retime: element.retime,
+						retime: retimeInSeconds({ retime: element.retime, ticksPerSecond: TICKS_PER_SECOND }),
 					};
 				}),
 			);
@@ -389,7 +393,7 @@ async function fetchLibraryAudioSource({
 			trimStart: element.trimStart / TICKS_PER_SECOND,
 			trimEnd: element.trimEnd / TICKS_PER_SECOND,
 			volume,
-			retime: element.retime,
+			retime: retimeInSeconds({ retime: element.retime, ticksPerSecond: TICKS_PER_SECOND }),
 		};
 	} catch (error) {
 		console.warn("Failed to fetch library audio:", error);
@@ -453,7 +457,7 @@ function collectMediaAudioSource({
 		trimStart: element.trimStart / TICKS_PER_SECOND,
 		trimEnd: element.trimEnd / TICKS_PER_SECOND,
 		volume,
-		retime: element.retime,
+		retime: retimeInSeconds({ retime: element.retime, ticksPerSecond: TICKS_PER_SECOND }),
 	};
 }
 
@@ -479,7 +483,7 @@ function collectMediaAudioClip({
 		trimEnd: element.trimEnd / TICKS_PER_SECOND,
 		volume,
 		muted,
-		retime: element.retime,
+		retime: retimeInSeconds({ retime: element.retime, ticksPerSecond: TICKS_PER_SECOND }),
 	};
 }
 

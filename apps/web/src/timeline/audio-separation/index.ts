@@ -98,6 +98,7 @@ export function buildSeparatedAudioElement({
 			? {
 					rate: sourceElement.retime.rate,
 					maintainPitch: sourceElement.retime.maintainPitch,
+					curve: sourceElement.retime.curve,
 				}
 			: undefined,
 		animations: cloneVolumeAnimations({

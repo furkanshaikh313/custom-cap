@@ -51,6 +51,7 @@ import { buildWaveformGainSamples, isElementMuted } from "@/timeline/audio-state
 import { getTimelinePixelsPerSecond } from "@/timeline";
 import { buildWaveformSourceKey } from "@/media/waveform-summary";
 import { addMediaTime, type MediaTime, TICKS_PER_SECOND } from "@/wasm";
+import { retimeInSeconds } from "@/retime/resolve";
 import {
 	getActionDefinition,
 	type TAction,
@@ -614,6 +615,17 @@ function ElementInner({
 				</div>
 			)}
 
+			{"retime" in visibleElement && visibleElement.retime?.curve && (
+				<div
+					className="bg-background/80 text-foreground pointer-events-none absolute right-1 z-10 rounded-sm px-1 text-[10px] leading-4 shadow"
+					style={{ top: 2 }}
+					title={`Speed curve: ${visibleElement.retime.curve.preset ?? "custom"}`}
+					data-speed-curve-badge={visibleElement.retime.curve.preset ?? "custom"}
+				>
+					∿ {visibleElement.retime.rate.toFixed(1)}x
+				</div>
+			)}
+
 			{isSelected && (
 				<>
 					<ResizeHandle
@@ -1040,7 +1052,10 @@ function AudioElementContent({
 						gainSamples={gainSamples}
 						pixelsPerSecond={pixelsPerSecond}
 						clipDurationSec={element.duration / TICKS_PER_SECOND}
-						retime={element.retime}
+						retime={retimeInSeconds({
+							retime: element.retime,
+							ticksPerSecond: TICKS_PER_SECOND,
+						})}
 						sourceStartSec={element.trimStart / TICKS_PER_SECOND}
 						color={TIMELINE_TRACK_THEME.audio.waveformColor}
 					/>

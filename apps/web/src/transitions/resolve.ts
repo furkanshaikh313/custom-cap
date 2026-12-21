@@ -95,7 +95,7 @@ export function resolveTransitionModulation({
 		if (!definition) continue;
 		const progress = (time - window.start) / (window.end - window.start);
 		const partial = definition.modulate({ role: window.role, progress, width, height });
-		const base = result ?? IDENTITY_MODULATION;
+		const base: TransitionModulation = result ?? IDENTITY_MODULATION;
 		result = {
 			opacity: base.opacity * (partial.opacity ?? 1),
 			translateX: base.translateX + (partial.translateX ?? 0),

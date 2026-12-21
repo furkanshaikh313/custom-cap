@@ -1,3 +1,4 @@
+import type { SpeedCurve } from "@/retime/curve";
 import type { ElementAnimations } from "@/animation/types";
 import type { Effect } from "@/effects/types";
 import type { Mask } from "@/masks/types";
@@ -81,8 +82,11 @@ export interface SceneTracks {
 }
 
 export interface RetimeConfig {
+	/** Constant speed, or the average speed when `curve` is set. */
 	rate: number;
 	maintainPitch?: boolean;
+	/** Speed curve over the clip's visible source span (in ticks). */
+	curve?: SpeedCurve;
 }
 
 interface BaseAudioElement extends BaseTimelineElement {

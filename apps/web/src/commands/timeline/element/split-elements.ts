@@ -8,7 +8,7 @@ import { generateUUID } from "@/utils/id";
 import { EditorCore } from "@/core";
 import { isRetimableElement } from "@/timeline";
 import { splitAnimationsAtTime } from "@/animation";
-import { getSourceSpanAtClipTime } from "@/retime";
+import { getSourceSpanAtClipTime, splitRetimeAtClipTime } from "@/retime";
 import {
 	addMediaTime,
 	type MediaTime,
@@ -112,6 +112,10 @@ export class SplitElementsCommand extends Command {
 					a: totalSourceSpan,
 					b: leftSourceSpan,
 				});
+				const splitRetime = splitRetimeAtClipTime({
+					retime: retimeRef,
+					splitClipTime: leftVisibleDuration,
+				});
 				const { leftAnimations, rightAnimations } = splitAnimationsAtTime({
 					animations: element.animations,
 					splitTime: relativeTime,
@@ -136,7 +140,7 @@ export class SplitElementsCommand extends Command {
 							trimEnd: leftTrimEnd,
 							name: `${element.name} (left)`,
 							animations: leftAnimations,
-							...(retimeRef !== undefined ? { retime: retimeRef } : {}),
+							...(retimeRef !== undefined ? { retime: splitRetime.left } : {}),
 						},
 					];
 				} else if (this.retainSide === "right") {
@@ -152,10 +156,10 @@ export class SplitElementsCommand extends Command {
 							startTime: this.splitTime,
 							duration: rightVisibleDuration,
 							trimStart: rightTrimStart,
-							transitionIn: undefined,
+							...("transitionIn" in element ? { transitionIn: undefined } : {}),
 							name: `${element.name} (right)`,
 							animations: rightAnimations,
-							...(retimeRef !== undefined ? { retime: retimeRef } : {}),
+							...(retimeRef !== undefined ? { retime: splitRetime.right } : {}),
 						},
 					];
 				} else {
@@ -171,7 +175,7 @@ export class SplitElementsCommand extends Command {
 							trimEnd: leftTrimEnd,
 							name: `${element.name} (left)`,
 							animations: leftAnimations,
-							...(retimeRef !== undefined ? { retime: retimeRef } : {}),
+							...(retimeRef !== undefined ? { retime: splitRetime.left } : {}),
 						},
 						{
 							...element,
@@ -179,10 +183,10 @@ export class SplitElementsCommand extends Command {
 							startTime: this.splitTime,
 							duration: rightVisibleDuration,
 							trimStart: rightTrimStart,
-							transitionIn: undefined,
+							...("transitionIn" in element ? { transitionIn: undefined } : {}),
 							name: `${element.name} (right)`,
 							animations: rightAnimations,
-							...(retimeRef !== undefined ? { retime: retimeRef } : {}),
+							...(retimeRef !== undefined ? { retime: splitRetime.right } : {}),
 						},
 					];
 				}

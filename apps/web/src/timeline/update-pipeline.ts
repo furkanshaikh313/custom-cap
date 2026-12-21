@@ -1,6 +1,8 @@
 import { clampAnimationsToDuration } from "@/animation";
 import {
 	clampRetimeRate,
+	fitRetimeToSourceSpan,
+	getCurveAverageRate,
 	getSourceSpanAtClipTime,
 	getTimelineDurationForSourceSpan,
 } from "@/retime";
@@ -40,10 +42,12 @@ const deriveRules: ElementUpdateRule[] = [
 				return { element };
 			}
 
-			const nextRetime = patch.retime
+			const requestedRetime = patch.retime
 				? {
 						...patch.retime,
-						rate: clampRetimeRate({ rate: patch.retime.rate }),
+						rate: patch.retime.curve
+							? getCurveAverageRate(patch.retime.curve.points)
+							: clampRetimeRate({ rate: patch.retime.rate }),
 					}
 				: undefined;
 
@@ -62,6 +66,10 @@ const deriveRules: ElementUpdateRule[] = [
 				0,
 				sourceDuration - element.trimStart - element.trimEnd,
 			);
+			const nextRetime = fitRetimeToSourceSpan({
+				retime: requestedRetime,
+				sourceSpan: visibleSourceSpan,
+			});
 			const nextDuration = roundMediaTime({
 				time: getTimelineDurationForSourceSpan({
 					sourceSpan: visibleSourceSpan,
@@ -82,6 +90,44 @@ const deriveRules: ElementUpdateRule[] = [
 ];
 
 const enforceRules: ElementUpdateRule[] = [
+	{
+		triggers: ["trimStart", "trimEnd", "sourceDuration"],
+		apply: ({ element, originalElement, patch }) => {
+			if (
+				"retime" in patch ||
+				!isRetimableElement(element) ||
+				!element.retime?.curve ||
+				!isRetimableElement(originalElement)
+			) {
+				return { element };
+			}
+			const sourceDuration = getSourceDuration({
+				trimStart: originalElement.trimStart,
+				trimEnd: originalElement.trimEnd,
+				duration: originalElement.duration,
+				sourceDuration: originalElement.sourceDuration,
+				retime: originalElement.retime,
+			});
+			const sourceSpan = Math.max(
+				0,
+				sourceDuration - element.trimStart - element.trimEnd,
+			);
+			const retime = fitRetimeToSourceSpan({
+				retime: element.retime,
+				sourceSpan,
+			});
+			return {
+				element: {
+					...element,
+					retime,
+					duration: roundMediaTime({
+						time: getTimelineDurationForSourceSpan({ sourceSpan, retime }),
+					}),
+				},
+				changedFields: ["retime", "duration"],
+			};
+		},
+	},
 	{
 		triggers: ["duration"],
 		apply: ({ element }) => ({

@@ -1,11 +1,10 @@
 import type { EffectPass } from "@/effects/types";
-import type { MediaTime } from "@/wasm";
 
 /** A transition stored on the incoming clip; it straddles the cut before it. */
 export interface ClipTransition {
 	type: string;
 	/** Total length in ticks, centred on the cut. */
-	duration: MediaTime;
+	duration: number;
 }
 
 export type TransitionRole = "out" | "in";

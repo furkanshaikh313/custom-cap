@@ -158,6 +158,7 @@ export async function renderRetimedBuffer({
 	const targetSampleRate = audioContext.sampleRate;
 	const rate = clampRetimeRate({ rate: retime?.rate ?? 1 });
 	const usePitchPreservation =
+		!retime?.curve &&
 		shouldMaintainPitch({ rate, maintainPitch }) &&
 		Math.abs(rate - 1) > RATE_EPSILON;
 

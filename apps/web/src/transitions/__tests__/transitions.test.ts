@@ -6,12 +6,13 @@ import {
 } from "@/transitions/resolve";
 import { TRANSITION_DEFINITIONS } from "@/transitions/definitions";
 import { findCutsOnTrack, findTargetCut } from "@/transitions/cuts";
+import type { MediaTime } from "@/wasm";
 
 const S = 120_000;
 const clip = (id: string, start: number, duration: number, transitionIn?: { type: string; duration: number }) => ({
 	id,
-	startTime: start * S,
-	duration: duration * S,
+	startTime: (start * S) as MediaTime,
+	duration: (duration * S) as MediaTime,
 	...(transitionIn ? { transitionIn } : {}),
 });
 
