@@ -45,6 +45,8 @@ export function applyCleanup(
 const NR_FRAME = 2048;
 const NR_HOP = NR_FRAME / 4;
 const PROFILE_FRAMES = 2000;
+/** Most a clip is ever turned up, so near-silent clips don't become hiss. */
+const MAX_MAKEUP_DB = 20;
 
 /**
  * Spectral gating. The noise floor of each frequency bin is its 15th-percentile
@@ -139,9 +141,9 @@ export function reduceNoise(
  */
 export function enhanceVoice(channels: Float32Array[], sampleRate: number, intensity: number): Float32Array[] {
 	if (intensity <= 0) return channels;
-	const before = rms(channels);
+	const before = integratedLoudness(channels, sampleRate);
 	const processed = channels.map((channel) => {
-		let x = reduceNoise(channel, sampleRate, { strength: 0.6 * intensity });
+		let x = reduceNoise(channel, sampleRate, { strength: intensity });
 		x = runBiquad(x, highPass(sampleRate, 70 + 30 * intensity));
 		x = runBiquad(x, peaking(sampleRate, 300, -4 * intensity, 1));
 		x = runBiquad(x, peaking(sampleRate, 3200, 5 * intensity, 0.8));
@@ -152,9 +154,13 @@ export function enhanceVoice(channels: Float32Array[], sampleRate: number, inten
 		thresholdDb: -26,
 		ratio: 1 + 2.5 * intensity,
 	});
-	const after = rms(compressed);
-	const makeup = after > 1e-9 ? before / after : 1;
-	return limitPeaks(compressed.map((channel) => scale(channel, makeup)));
+	// The presence boost and compression lift the noise floor too, so gate the
+	// result once more against the floor it now has.
+	const cleaned = compressed.map((channel) => reduceNoise(channel, sampleRate, { strength: intensity }));
+	// Keep the perceived loudness (LUFS) the clip had, then catch peaks.
+	const after = integratedLoudness(cleaned, sampleRate);
+	if (!Number.isFinite(before) || !Number.isFinite(after)) return limitPeaks(cleaned, sampleRate);
+	return gainToLoudness(cleaned, sampleRate, after, before);
 }
 
 function compress(
@@ -229,12 +235,33 @@ export function integratedLoudness(channels: Float32Array[], sampleRate: number)
 export function normalizeLoudness(channels: Float32Array[], sampleRate: number, targetLufs: number): Float32Array[] {
 	const current = integratedLoudness(channels, sampleRate);
 	if (!Number.isFinite(current)) return channels;
-	let gain = 10 ** ((targetLufs - current) / 20);
-	// Never push peaks past -1 dBFS.
-	let peak = 0;
-	for (const channel of channels) for (const v of channel) peak = Math.max(peak, Math.abs(v));
-	if (peak * gain > PEAK_CEILING) gain = PEAK_CEILING / Math.max(peak, 1e-9);
-	return channels.map((channel) => scale(channel, gain));
+	return gainToLoudness(channels, sampleRate, current, targetLufs);
+}
+
+/**
+ * Turns the clip up or down to a loudness, with stray peaks caught by the
+ * limiter at -1 dBFS. The limiter takes a little loudness away, so measure
+ * again and top up (at most MAX_MAKEUP_DB in all).
+ */
+function gainToLoudness(
+	channels: Float32Array[],
+	sampleRate: number,
+	currentLufs: number,
+	targetLufs: number,
+): Float32Array[] {
+	let gainDb = Math.min(MAX_MAKEUP_DB, targetLufs - currentLufs);
+	let out = channels;
+	for (let pass = 0; pass < 3; pass++) {
+		out = limitPeaks(
+			channels.map((channel) => scale(channel, 10 ** (gainDb / 20))),
+			sampleRate,
+		);
+		const reached = integratedLoudness(out, sampleRate);
+		const missing = targetLufs - reached;
+		if (!Number.isFinite(reached) || Math.abs(missing) < 0.3 || gainDb >= MAX_MAKEUP_DB) break;
+		gainDb = Math.min(MAX_MAKEUP_DB, gainDb + missing);
+	}
+	return out;
 }
 
 // -------------------------------------------------------------------- helpers
@@ -255,8 +282,63 @@ function scale(channel: Float32Array, gain: number): Float32Array {
 	return out;
 }
 
-function limitPeaks(channels: Float32Array[]): Float32Array[] {
-	let peak = 0;
-	for (const channel of channels) for (const v of channel) peak = Math.max(peak, Math.abs(v));
-	return peak > PEAK_CEILING ? channels.map((channel) => scale(channel, PEAK_CEILING / peak)) : channels;
+/**
+ * Look-ahead peak limiter: turns down only the moments that would pass the
+ * ceiling (5 ms look-ahead, smooth ramps, 80 ms release) instead of the whole clip.
+ */
+export function limitPeaks(channels: Float32Array[], sampleRate: number, ceiling = PEAK_CEILING): Float32Array[] {
+	const length = channels[0]?.length ?? 0;
+	if (!length) return channels;
+	const need = new Float32Array(length);
+	let over = false;
+	for (let i = 0; i < length; i++) {
+		let level = 0;
+		for (const channel of channels) level = Math.max(level, Math.abs(channel[i]));
+		need[i] = level > ceiling ? ceiling / level : 1;
+		if (need[i] < 1) over = true;
+	}
+	if (!over) return channels;
+
+	const look = Math.max(1, Math.round(0.005 * sampleRate));
+	// Sliding minimum over [i - look, i + look] (monotonic deque).
+	const windowMin = new Float32Array(length);
+	const deque = new Int32Array(length);
+	let head = 0;
+	let tail = 0;
+	let next = 0;
+	for (let i = 0; i < length; i++) {
+		const right = Math.min(length - 1, i + look);
+		while (next <= right) {
+			while (tail > head && need[deque[tail - 1]] >= need[next]) tail--;
+			deque[tail++] = next++;
+		}
+		while (deque[head] < i - look) head++;
+		windowMin[i] = need[deque[head]];
+	}
+	// Average over half the window: every sample in it still meets its own need,
+	// and the gain ramps instead of jumping.
+	const half = Math.max(1, Math.floor(look / 2));
+	const gain = new Float32Array(length);
+	let sum = 0;
+	for (let i = 0; i < Math.min(length, half); i++) sum += windowMin[i];
+	for (let i = 0; i < length; i++) {
+		const addAt = i + half;
+		const dropAt = i - half - 1;
+		if (addAt < length) sum += windowMin[addAt];
+		if (dropAt >= 0) sum -= windowMin[dropAt];
+		const count = Math.min(length - 1, addAt) - Math.max(0, i - half) + 1;
+		gain[i] = sum / count;
+	}
+	// Slow recovery after a peak.
+	const release = 1 - Math.exp(-1 / (0.08 * sampleRate));
+	for (let i = 1; i < length; i++) gain[i] = Math.min(gain[i], gain[i - 1] + (1 - gain[i - 1]) * release);
+
+	return channels.map((channel) => {
+		const out = new Float32Array(length);
+		for (let i = 0; i < length; i++) {
+			const v = channel[i] * gain[i];
+			out[i] = v > ceiling ? ceiling : v < -ceiling ? -ceiling : v;
+		}
+		return out;
+	});
 }

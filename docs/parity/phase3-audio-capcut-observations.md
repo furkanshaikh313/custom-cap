@@ -47,9 +47,37 @@ settings, so trimming, moving and replaying reuse it. Playback and export both u
 - Enhance voice shows Intensity 75 when switched on; Reduce noise and Fade in save on the clip.
 - Playback used the cleaned audio (cache key for Enhance voice 75 + Reduce noise).
 
+### Hands-on test (second pass)
+- **Snapping:** with the audio clip moved to 0.3 s (bars at 2.3, 4.3 s...), dragging the playhead to
+  about 2.27 s stopped at 2.267 s with no markers and at exactly 2.300 s with Beats 1 on. Moving
+  another clip's start near 2.27 s (playhead parked elsewhere) snapped it to 2.300 s.
+- **Markers follow edits:** trimming 0.7 s off the clip's start left every marker at the same
+  timeline spot; at 2x speed they moved to 1.3, 2.3 s..., where the bars now fall.
+- **Undo / None:** None removes the markers; undo and redo switch Beats 1 off and on in one step;
+  markers are saved with the project and survive a reload.
+- **Video clips:** a video carrying the same track gave the same 23 beats at 119.7 BPM; a video with
+  no sound shows "This clip has no audio to analyse."
+- **Export**, decoded back in the browser (RMS levels):
+
+  | Export | Hiss between hits | Level |
+  | --- | --- | --- |
+  | Everything off | 0.038 | 0.175 |
+  | Reduce noise | 0.009 (-13 dB) | 0.156 |
+  | Normalize loudness | | 0.226 (raised toward -14 LUFS) |
+  | Enhance voice | | 0.139 (same LUFS; lower RMS because the kick's bass is cut) |
+  | Enhance voice + Reduce noise + 1 s fade in | 0.023 | 0.123; fade ramps 0.012 to 0.16 over the first second |
+
+- **Fixed during this pass:** the -1 dBFS safety limit used to turn the whole clip down when any
+  one sample peaked, which made Enhance voice about 9 dB quieter and stopped Normalize from reaching
+  its target. It is now a look-ahead limiter that only touches the peaks, and both re-measure and top
+  up loudness afterwards (at most +20 dB). Enhance voice also matches perceived loudness (LUFS)
+  instead of raw level and de-noises again after its EQ, so it no longer lifts hiss in pauses.
+
 ### Known differences
 - The beat at 0.0 s is not marked (the analysis needs a little audio before the first hit).
-- Beat snapping and the fade sound were tested in code and unit tests, not by ear or by dragging.
+- Enhance voice brightens music (snare tails and hiss rise a little); on speech it lowers the hiss
+  in pauses. It is meant for voice.
+- Fades were checked by measurement, not by ear.
 - Fill channel, Voice changer, Audio translator, Isolate voice and Transcript are not built (the last
   three are AI features).
 - The DSP is written in TypeScript in a worker, not Rust/WASM as first planned; it is fast enough

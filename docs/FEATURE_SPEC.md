@@ -201,3 +201,9 @@ CapCut notes: `docs/parity/phase3-audio-capcut-observations.md`.
 Still different from CapCut: the beat at 0 s is not marked, Fill channel and Voice changer are not
 built, and AI tools (Isolate voice, Audio translator, Transcript) are left out on purpose.
 
+Hands-on test of Phase 3 (same day): snapping to beats (playhead and clip moves), markers after
+trims and speed changes, undo, None, video clips, and four real exports decoded back all checked
+out. It found one bug, now fixed: the peak safety limit turned whole clips down, making Enhance
+voice about 9 dB quieter and stopping Normalize loudness from reaching its target. Replaced with a
+look-ahead limiter; Enhance voice now keeps loudness (LUFS) and no longer lifts hiss in pauses.
+
