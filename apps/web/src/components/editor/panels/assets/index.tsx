@@ -6,18 +6,20 @@ import { TabBar } from "./tabbar";
 import { Captions } from "@/subtitles/components/assets-view";
 import { MediaView } from "./views/assets";
 import { SettingsView } from "./views/settings";
-import { SoundsView } from "@/sounds/components/assets-view";
+import { AudioLibraryView } from "@/library/audio/audio-library-view";
 import { StickersView } from "@/stickers/components/assets-view";
 import { TextView } from "@/text/components/assets-view";
 import { AdjustmentView, EffectsView, FiltersView } from "@/effects/components/assets-view";
 import { TransitionsView } from "@/transitions/components/assets-view";
+import { TemplatesView } from "@/templates/templates-view";
 
 export function AssetsPanel() {
 	const { activeTab } = useAssetsPanelStore();
 
 	const viewMap: Record<Tab, React.ReactNode> = {
 		media: <MediaView />,
-		sounds: <SoundsView />,
+		templates: <TemplatesView />,
+		sounds: <AudioLibraryView />,
 		text: <TextView />,
 		stickers: <StickersView />,
 		effects: <EffectsView />,

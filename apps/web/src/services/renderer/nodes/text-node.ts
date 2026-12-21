@@ -2,7 +2,11 @@ import { BaseNode } from "./base-node";
 import type { TextElement } from "@/timeline";
 import type { EffectPass } from "@/effects/types";
 import type { BlendMode, Transform } from "@/rendering";
-import { drawMeasuredTextLayout } from "@/text/primitives";
+import {
+	drawMeasuredTextLayout,
+	strokeMeasuredTextLayout,
+} from "@/text/primitives";
+import { resolveTextOutlineShadow } from "@/text/outline-shadow";
 import type { MeasuredTextElement } from "@/text/measure-element";
 
 export type TextNodeParams = TextElement & {
@@ -48,14 +52,46 @@ export function renderTextToContext({
 		ctx.rotate((resolved.transform.rotate * Math.PI) / 180);
 	}
 
-	drawMeasuredTextLayout({
-		ctx,
-		layout: resolved.measuredText,
-		textColor: resolved.textColor,
-		background: resolved.measuredText.resolvedBackground,
-		backgroundColor: resolved.backgroundColor,
-		textBaseline: baseline,
+	const { stroke, shadow } = resolveTextOutlineShadow({
+		params: node.params.params,
+		scaledFontSize: resolved.measuredText.scaledFontSize,
 	});
+	const drawFill = () =>
+		drawMeasuredTextLayout({
+			ctx,
+			layout: resolved.measuredText,
+			textColor: resolved.textColor,
+			background: resolved.measuredText.resolvedBackground,
+			backgroundColor: resolved.backgroundColor,
+			textBaseline: baseline,
+		});
+	const drawStroke = () => {
+		if (!stroke) return;
+		strokeMeasuredTextLayout({
+			ctx,
+			layout: resolved.measuredText,
+			strokeColor: stroke.color,
+			// Half the stroke is hidden under the fill, so double it to get the visible width.
+			strokeWidth: stroke.width * 2,
+			textBaseline: baseline,
+		});
+	};
+
+	if (shadow) {
+		// The shadow is cast by the outline when there is one, else by the fill.
+		ctx.save();
+		ctx.shadowColor = shadow.color;
+		ctx.shadowBlur = shadow.blur;
+		ctx.shadowOffsetX = shadow.offsetX;
+		ctx.shadowOffsetY = shadow.offsetY;
+		if (stroke) drawStroke();
+		else drawFill();
+		ctx.restore();
+		if (stroke) drawFill();
+	} else {
+		drawStroke();
+		drawFill();
+	}
 
 	ctx.restore();
 }

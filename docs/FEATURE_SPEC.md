@@ -207,3 +207,25 @@ out. It found one bug, now fixed: the peak safety limit turned whole clips down,
 voice about 9 dB quieter and stopping Normalize loudness from reaching its target. Replaced with a
 look-ahead limiter; Enhance voice now keeps loudness (LUFS) and no longer lifts hiss in pauses.
 
+
+### 2026-12-21: Phase 4: library and templates
+CapCut notes: `docs/parity/phase4-library-capcut-observations.md`. CapCut's own online libraries
+were unreachable from this computer, so its panels and flows were matched, not its content.
+- **Audio library** (Audio tab): Music / Sound effects / Yours / Copyright, search, 24 categories,
+  preview, favourites, add at playhead. Tracks come from Openverse: only CC0, CC BY and Public
+  Domain. Each clip keeps its credit and Copyright lists them with "Copy credits". An Openverse key
+  (`OPENVERSE_CLIENT_ID/SECRET`) is optional but lifts the small anonymous daily limit.
+- **Emoji stickers**: about 1,770 Noto Emoji (Apache 2.0) in 11 sections, with search. Emoji start
+  at 35% of the frame. Fixed the sticker provider registration, which had left the panel empty.
+- **Templates** tab: 20 original templates in 8 categories, with favourites and search. Slots are
+  filled from the device or the project, and text is editable. Applying gives one undoable step:
+  - cover-scaled clips with a filter, keyframed move and transitions;
+  - animated text;
+  - the canvas switches to the template's shape on an empty timeline.
+- **Text styles**: 25 presets in the Text tab. Text gains Outline and Shadow settings, drawn in
+  preview and export.
+- Code: `apps/web/src/library/audio/`, `app/api/library/audio/`, `stickers/providers/emoji*`,
+  `templates/`, `text/presets.ts`, `text/outline-shadow.ts`; 9 new unit tests.
+
+Still different from CapCut: much smaller catalogues, no template preview videos or "Edit template"
+mode, and no GIPHY, animated stickers, word-art effects or animated text templates.

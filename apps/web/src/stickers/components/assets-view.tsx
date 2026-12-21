@@ -107,8 +107,8 @@ function StickerGrid({
 	} = {
 		gridTemplateColumns: shouldCapSize
 			? "repeat(auto-fill, minmax(var(--sticker-min, 80px), var(--sticker-max, 140px)))"
-			: "repeat(auto-fill, minmax(var(--sticker-min, 80px), 1fr))",
-		"--sticker-min": "80px",
+			: "repeat(auto-fill, minmax(var(--sticker-min, 56px), 1fr))",
+		"--sticker-min": "56px",
 		...(shouldCapSize ? { "--sticker-max": "140px" } : {}),
 	};
 

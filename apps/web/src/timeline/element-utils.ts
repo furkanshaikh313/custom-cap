@@ -143,6 +143,9 @@ export function buildEffectElement({
 	};
 }
 
+/** Starting size (share of the frame) for stickers that would otherwise fill it. */
+const DEFAULT_STICKER_SCALE: Record<string, number> = { emoji: 0.35 };
+
 export function buildStickerElement({
 	stickerId,
 	name,
@@ -158,6 +161,12 @@ export function buildStickerElement({
 }): CreateStickerElement {
 	const stickerNameFromId =
 		stickerId.split(":").slice(1).pop()?.replaceAll("-", " ") ?? stickerId;
+	const params = buildDefaultElementParams({ type: "sticker" });
+	const scale = DEFAULT_STICKER_SCALE[stickerId.split(":")[0]];
+	if (scale !== undefined) {
+		params["transform.scaleX"] = scale;
+		params["transform.scaleY"] = scale;
+	}
 	return {
 		type: "sticker",
 		name: name ?? stickerNameFromId,
@@ -168,7 +177,7 @@ export function buildStickerElement({
 		startTime,
 		trimStart: ZERO_MEDIA_TIME,
 		trimEnd: ZERO_MEDIA_TIME,
-		params: buildDefaultElementParams({ type: "sticker" }),
+		params,
 	};
 }
 

@@ -89,6 +89,21 @@ export interface RetimeConfig {
 	curve?: SpeedCurve;
 }
 
+/** Where a library item came from and how it may be used, for the project's credits. */
+export interface LibraryCredit {
+	title: string;
+	creator: string;
+	/** e.g. "CC BY 4.0", "CC0 1.0", "Apache-2.0" */
+	license: string;
+	licenseUrl?: string | null;
+	/** Page about the item at its source. */
+	landingUrl?: string | null;
+	/** Ready-made attribution line. */
+	attribution: string;
+	/** e.g. "jamendo", "freesound" (via Openverse). */
+	source: string;
+}
+
 /** Auto-marked beats ("Auto mark beats"), in seconds of the source media. */
 export interface BeatMarkers {
 	/** "beats1" shows the first beat of each bar, "beats2" every beat (CapCut's names). */
@@ -103,6 +118,8 @@ interface BaseAudioElement extends BaseTimelineElement {
 	buffer?: AudioBuffer;
 	retime?: RetimeConfig;
 	beats?: BeatMarkers;
+	/** Set for clips added from the music / sound effects library. */
+	credit?: LibraryCredit;
 }
 
 export interface UploadAudioElement extends BaseAudioElement {

@@ -23,6 +23,10 @@ const webEnvSchema = z.object({
 	MARBLE_WORKSPACE_KEY: z.string(),
 	FREESOUND_CLIENT_ID: z.string(),
 	FREESOUND_API_KEY: z.string(),
+	// Optional: Openverse API app (https://api.openverse.org/v1/#tag/auth). Without it the
+	// music / sound effects library uses Openverse's small anonymous allowance.
+	OPENVERSE_CLIENT_ID: z.string().optional(),
+	OPENVERSE_CLIENT_SECRET: z.string().optional(),
 });
 
 export type WebEnv = z.infer<typeof webEnvSchema>;

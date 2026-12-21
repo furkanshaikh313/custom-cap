@@ -34,6 +34,9 @@ export function loadStickerSource({
 		});
 
 		const image = new Image();
+		// Library stickers come from other hosts (with CORS); this keeps the
+		// canvas exportable.
+		image.crossOrigin = "anonymous";
 
 		await new Promise<void>((resolve, reject) => {
 			image.onload = () => resolve();
