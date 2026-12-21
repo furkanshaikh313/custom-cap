@@ -1,0 +1,92 @@
+# Feature Parity Spec: opencut-classic → CapCut-level editing
+
+Base: `opencut-classic/` (MIT, commit cf5e79e9). Architecture: Next.js UI shell in `apps/web`,
+GPU logic in Rust/WGSL (`rust/crates/{compositor,effects,masks,gpu,time}`) compiled to WASM.
+
+## Ground rules
+- **Functional parity, original implementation.** We match what CapCut lets a user *do*
+  (controls, parameters, workflows, results), verified by using CapCut side by side.
+- CapCut's install files are never opened, decompiled or copied.
+- **No CapCut assets.** Its templates, effect presets, stickers, fonts and music library are
+  ByteDance's or licensed to them. Our library is made in-house or sourced from CC0 / openly
+  licensed collections (with a license manifest per asset).
+- Our own name, icons and visual design. Layout conventions (panel placement, timeline
+  behaviour) can follow standard editor patterns.
+
+## Gap analysis (what classic already has)
+
+| Feature | Status in classic | Where |
+|---|---|---|
+| Keyframe animation | **Exists**: keyframes, bezier curves, effect-param keyframes | `apps/web/src/animation`, `commands/timeline/element/keyframes` |
+| Blend modes | **Exists in engine**: 17 modes (normal…luminosity) | `rust/crates/compositor/src/blend_mode.rs` |
+| Masks | **Exists**: rectangle, ellipse, heart, star, diamond, split, cinematic bars, text, custom points, feather, invert | `apps/web/src/masks`, `rust/crates/masks` |
+| Speed | **Partial**: constant rate + maintain pitch. **No speed curves** | `apps/web/src/retime` |
+| Effects | **Minimal**: blur only, but a multi-pass WGSL pipeline is ready | `apps/web/src/effects`, `rust/crates/effects` |
+| Filters (color LUT looks) | **Missing** | — |
+| Transitions | **Missing** | — |
+| Chroma key | **Missing** | — |
+| Stickers | **Partial**: shapes, flags, logos only | `apps/web/src/stickers/providers` |
+| Music / SFX | **Partial**: Freesound search | `apps/web/src/sounds` |
+| Templates | **Missing** | — |
+| Beat sync | **Missing** | — |
+| Audio cleanup / noise reduction | **Missing** | — |
+
+## Build phases
+
+### Phase 1: Visual engine (GPU, extends existing pipeline)
+1. Chroma key shader: key colour picker, intensity, edge feather, spill suppression.
+2. Filters: 3D LUT shader + adjustment params (brightness, contrast, saturation, temperature,
+   tint, highlights, shadows, vignette, sharpen, grain). Ship ~40 original LUT looks.
+3. Effects: ~30 shader effects (glitch, RGB split, shake, zoom blur, VHS, film grain, light leak,
+   mirror, pixelate, edge glow, …), all keyframeable through the existing param channels.
+4. Transitions: new timeline entity between adjacent clips + two-input shader pass
+   (dissolve, fade-to-black/white, slide/push/wipe ×4 dirs, zoom, spin, blur, glitch, …).
+5. Expose blend modes + opacity in the properties panel (engine already supports them).
+
+### Phase 2: Motion
+6. Speed curves: bezier rate curve over clip time (presets: montage, hero, bullet, jump cut,
+   flash in/out + custom), with duration recompute and audio pitch handling.
+7. Keyframe UX parity pass: per-property keyframe buttons, ease presets, graph editor checks.
+
+### Phase 3: Audio
+8. Beat detection (onset/tempo in Rust → WASM), beat markers on audio clips,
+   "snap cuts to beats" and auto-place clips on beats.
+9. Noise reduction (RNNoise-style or spectral gating, in Rust/WASM), loudness normalisation,
+   voice enhance EQ preset, audio fades.
+
+### Phase 4: Library and templates
+10. Asset library service: manifest format, categories, search, previews, license tracking.
+11. Stickers (animated Lottie/APNG), music + SFX packs (CC0 / licensed by us).
+12. Templates: project-fragment format with replaceable media slots, text slots, built-in
+    effects/transitions/timing; template browser and "use template" flow.
+
+## Verification against CapCut
+For each feature: record CapCut's controls, parameter ranges and behaviour by using it on this
+machine (screenshots + notes in `parity/<feature>.md`), then check ours against that list.
+
+## Progress log
+
+### 2026-12-21: Phase 1, part 1 (branch `feat/phase1-visual-effects` in opencut-classic, uncommitted)
+- Done: generic shader table in `rust/crates/effects` (any shader, up to 16 packed params).
+- Done: **Chroma key** (key colour, intensity, shadow, edge feather, spill removal). Works per clip;
+  as a standalone effect layer it has no alpha to cut (needs to live in the clip's Video panel, like CapCut).
+- Done: **Adjust** (13 sliders: brightness, contrast, saturation, exposure, temperature, tint,
+  highlights, shadows, vibrance, vignette, sharpen, fade, grain) in the new Adjustment tab.
+- Done: **32 original filter looks** in 8 groups with an intensity slider, in the new Filters tab.
+- Fixed upstream bug: `SceneEffect` frame descriptor field naming (local WASM builds failed).
+- Open: eyedropper for the key colour; chroma key in the clip inspector instead of the Effects list;
+  HSL / Curves / Color wheel; true 3D-LUT import; transitions; effect pack; blend-mode UI.
+- Open: CapCut parameter parity unverified (CapCut was offline, see `parity/`).
+
+### 2026-12-21: Phase 1, part 2: transitions (same branch, uncommitted)
+- Done: 22 original transitions in 5 groups (Basic, Slide, Wipe, Camera, Effects): dissolve,
+  fade to black/white, blur, push ×4, slide ×2, wipe ×5, circle open, zoom in/out, spin, glitch, flash.
+- Model: stored on the incoming clip (`transitionIn: { type, duration }`), centred on the cut,
+  clamped to half of either clip. Clips hold their edge frame during the overhang.
+- UI: Transitions tab (click adds at the selected clip's cut, else the cut nearest the playhead;
+  hover previews animate), ⇄ marker on the timeline, Transition tab in the clip inspector
+  (type + duration slider). Splitting a clip drops the transition from the right half.
+- Rendering reuses per-clip opacity/transform/effect passes plus 4 new shaders
+  (color-fade, transition-wipe, transition-iris, glitch); exports use the same path.
+- Open: use real source handles instead of held frames; drag-and-drop a transition onto a cut;
+  timeline marker sized to the transition length; CapCut parity check of names/defaults.
