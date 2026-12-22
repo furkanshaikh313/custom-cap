@@ -8,9 +8,16 @@ export const EXPORT_QUALITY_VALUES = [
 	"very_high",
 ] as const;
 
-export const EXPORT_FORMAT_VALUES = ["mp4", "webm"] as const;
+export const EXPORT_FORMAT_VALUES = [
+	"mp4",
+	"webm",
+	"gif",
+	"png-sequence",
+	"png",
+] as const;
 
 export type ExportFormat = (typeof EXPORT_FORMAT_VALUES)[number];
+export type VideoFormat = Extract<ExportFormat, "mp4" | "webm">;
 export type ExportQuality = (typeof EXPORT_QUALITY_VALUES)[number];
 
 export interface ExportOptions {
@@ -18,11 +25,18 @@ export interface ExportOptions {
 	quality: ExportQuality;
 	fps?: FrameRate;
 	includeAudio?: boolean;
+	/** GIF and PNG: the shorter side in pixels. Left out, the project's own size. */
+	shortSide?: number;
+	/** GIF and PNG: leave out the background. */
+	transparent?: boolean;
+	/** GIF: start again at the end. */
+	loop?: boolean;
 }
 
 export interface ExportResult {
 	success: boolean;
-	buffer?: ArrayBuffer;
+	blob?: Blob;
+	filename?: string;
 	error?: string;
 	cancelled?: boolean;
 }
@@ -31,6 +45,10 @@ export interface ExportState {
 	isExporting: boolean;
 	progress: number;
 	result: ExportResult | null;
+}
+
+export function isVideoFormat(format: ExportFormat): format is VideoFormat {
+	return format === "mp4" || format === "webm";
 }
 
 export function getExportMimeType({
@@ -46,25 +64,5 @@ export function getExportFileExtension({
 }: {
 	format: ExportFormat;
 }): string {
-	return `.${format}`;
-}
-
-export function downloadBuffer({
-	buffer,
-	filename,
-	mimeType,
-}: {
-	buffer: ArrayBuffer;
-	filename: string;
-	mimeType: string;
-}): void {
-	const blob = new Blob([buffer], { type: mimeType });
-	const url = URL.createObjectURL(blob);
-	const downloadLink = document.createElement("a");
-	downloadLink.href = url;
-	downloadLink.download = filename;
-	document.body.appendChild(downloadLink);
-	downloadLink.click();
-	document.body.removeChild(downloadLink);
-	URL.revokeObjectURL(url);
+	return format === "png-sequence" ? ".zip" : `.${format}`;
 }

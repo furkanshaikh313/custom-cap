@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { KeyboardEvent, MouseEvent } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { EditorCore } from "@/core";
 import { MigrationDialog } from "@/project/components/migration-dialog";
@@ -45,6 +45,8 @@ import {
 	Edit03Icon,
 	ArrowDown02Icon,
 	InformationCircleIcon,
+	Download04Icon,
+	FolderOpenIcon,
 } from "@hugeicons/core-free-icons";
 import { OcVideoIcon } from "@/components/icons";
 import { Label } from "@/components/ui/label";
@@ -63,6 +65,8 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { DeleteProjectDialog } from "@/project/components/delete-project-dialog";
+import { openProjectFile, saveProjectFile } from "@/project/file-actions";
+import { PROJECT_FILE_EXTENSION } from "@/project/project-file";
 import { ProjectInfoDialog } from "@/project/components/project-info-dialog";
 import { RenameProjectDialog } from "@/project/components/rename-project-dialog";
 import { cn } from "@/utils/ui";
@@ -184,6 +188,7 @@ function ProjectsHeader() {
 
 				<div className="flex items-center gap-3 md:gap-4">
 					<SearchBar className="hidden md:block" />
+					<OpenProjectFileButton />
 					<NewProjectButton />
 				</div>
 			</div>
@@ -504,6 +509,49 @@ function SortDropdown({ children }: { children: React.ReactNode }) {
 	);
 }
 
+function OpenProjectFileButton() {
+	const editor = useEditor();
+	const router = useRouter();
+	const inputRef = useRef<HTMLInputElement>(null);
+	const [isOpening, setIsOpening] = useState(false);
+
+	const handleFile = async (file: File) => {
+		setIsOpening(true);
+		const id = await openProjectFile({ editor, file });
+		setIsOpening(false);
+		if (id) router.push(`/editor/${id}`);
+	};
+
+	return (
+		<>
+			<Button
+				size="lg"
+				variant="outline"
+				disabled={isOpening}
+				onClick={() => inputRef.current?.click()}
+				aria-label="Open project file"
+			>
+				<HugeiconsIcon icon={FolderOpenIcon} className="size-4" />
+				<span className="hidden text-sm font-medium md:block">
+					{isOpening ? "Opening…" : "Open file"}
+				</span>
+			</Button>
+			<input
+				ref={inputRef}
+				type="file"
+				accept={PROJECT_FILE_EXTENSION}
+				hidden
+				data-project-file
+				onChange={(event) => {
+					const file = event.target.files?.[0];
+					event.target.value = "";
+					if (file) void handleFile(file);
+				}}
+			/>
+		</>
+	);
+}
+
 function NewProjectButton() {
 	const editor = useEditor();
 	const router = useRouter();
@@ -558,6 +606,7 @@ function ProjectItem({
 	};
 	const handleDeleteClick = () => setIsDeleteDialogOpen(true);
 	const handleInfoClick = () => setIsInfoDialogOpen(true);
+	const handleSaveFile = () => void saveProjectFile({ editor, id: project.id });
 	const handleDeleteConfirm = async () => {
 		await deleteProjects({ editor, ids: [project.id] });
 		setIsDeleteDialogOpen(false);
@@ -675,6 +724,7 @@ function ProjectItem({
 					variant="list"
 					onRenameClick={handleRename}
 					onDuplicateClick={handleDuplicate}
+					onSaveFileClick={handleSaveFile}
 					onDeleteClick={handleDeleteClick}
 					onInfoClick={handleInfoClick}
 				/>
@@ -716,6 +766,7 @@ function ProjectItem({
 										onOpenChange={setIsDropdownOpen}
 										onRenameClick={handleRename}
 										onDuplicateClick={handleDuplicate}
+										onSaveFileClick={handleSaveFile}
 										onDeleteClick={handleDeleteClick}
 										onInfoClick={handleInfoClick}
 									/>
@@ -729,6 +780,7 @@ function ProjectItem({
 				<ProjectContextMenuContent
 					onRenameClick={handleRename}
 					onDuplicateClick={handleDuplicate}
+					onSaveFileClick={handleSaveFile}
 					onDeleteClick={handleDeleteClick}
 					onInfoClick={handleInfoClick}
 				/>
@@ -763,11 +815,13 @@ function ProjectItem({
 function ProjectContextMenuContent({
 	onRenameClick,
 	onDuplicateClick,
+	onSaveFileClick,
 	onDeleteClick,
 	onInfoClick,
 }: {
 	onRenameClick: () => void;
 	onDuplicateClick: () => void;
+	onSaveFileClick: () => void;
 	onDeleteClick: () => void;
 	onInfoClick: () => void;
 }) {
@@ -784,6 +838,12 @@ function ProjectContextMenuContent({
 				onClick={onDuplicateClick}
 			>
 				Duplicate
+			</ContextMenuItem>
+			<ContextMenuItem
+				icon={<HugeiconsIcon icon={Download04Icon} />}
+				onClick={onSaveFileClick}
+			>
+				Save as file
 			</ContextMenuItem>
 			<ContextMenuItem
 				icon={<HugeiconsIcon icon={InformationCircleIcon} />}
@@ -809,6 +869,7 @@ function ProjectMenu({
 	variant = "grid",
 	onRenameClick,
 	onDuplicateClick,
+	onSaveFileClick,
 	onDeleteClick,
 	onInfoClick,
 }: {
@@ -817,6 +878,7 @@ function ProjectMenu({
 	variant?: "grid" | "list";
 	onRenameClick: () => void;
 	onDuplicateClick: () => void;
+	onSaveFileClick: () => void;
 	onDeleteClick: () => void;
 	onInfoClick: () => void;
 }) {
@@ -902,6 +964,15 @@ function ProjectMenu({
 				<DropdownMenuItem onClick={handleDuplicate}>
 					<HugeiconsIcon icon={Copy01Icon} />
 					Duplicate
+				</DropdownMenuItem>
+				<DropdownMenuItem
+					onClick={() => {
+						onSaveFileClick();
+						onOpenChange(false);
+					}}
+				>
+					<HugeiconsIcon icon={Download04Icon} />
+					Save as file
 				</DropdownMenuItem>
 				<DropdownMenuItem onClick={handleInfoClick}>
 					<HugeiconsIcon icon={InformationCircleIcon} />

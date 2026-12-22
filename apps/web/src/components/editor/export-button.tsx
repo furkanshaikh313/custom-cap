@@ -14,15 +14,11 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Progress } from "@/components/ui/progress";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/utils/ui";
-import {
-	getExportMimeType,
-	getExportFileExtension,
-	downloadBuffer,
-} from "@/export";
 import { Check, Copy, Download, RotateCcw } from "lucide-react";
 import {
 	EXPORT_FORMAT_VALUES,
 	EXPORT_QUALITY_VALUES,
+	isVideoFormat,
 	type ExportFormat,
 	type ExportQuality,
 } from "@/export";
@@ -34,6 +30,28 @@ import {
 } from "@/components/section";
 import { useEditor } from "@/editor/use-editor";
 import { DEFAULT_EXPORT_OPTIONS } from "@/export/defaults";
+import { GIF_FPS_VALUES, scaleToShortSide, smallerSides } from "@/export/image";
+import { downloadBlob } from "@/utils/browser";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/ui/select";
+
+const FORMAT_LABELS: Record<ExportFormat, string> = {
+	mp4: "MP4 (H.264) - Better compatibility",
+	webm: "WebM (VP9) - Smaller file size",
+	gif: "GIF - Short loops, no sound",
+	"png-sequence": "PNG sequence - Every frame, in a zip",
+	png: "Still - The current frame as PNG",
+};
+
+const DEFAULT_GIF_FPS = 15;
+/** GIFs get big quickly, so they start out small. */
+const DEFAULT_GIF_SIDE = 480;
+const FULL_SIZE = "full";
 
 function isExportFormat(value: string): value is ExportFormat {
 	return EXPORT_FORMAT_VALUES.some((formatValue) => formatValue === value);
@@ -111,6 +129,19 @@ function ExportPopover({
 		DEFAULT_EXPORT_OPTIONS.includeAudio ?? true,
 	);
 
+	const { canvasSize } = activeProject.settings;
+	const sides = smallerSides(canvasSize);
+	const [gifFps, setGifFps] = useState<number>(DEFAULT_GIF_FPS);
+	const [gifSide, setGifSide] = useState<number | undefined>(
+		sides.find((side) => side <= DEFAULT_GIF_SIDE),
+	);
+	const [pngSide, setPngSide] = useState<number | undefined>(undefined);
+	const [isTransparent, setIsTransparent] = useState(false);
+	const [shouldLoop, setShouldLoop] = useState(true);
+	const isGif = format === "gif";
+	const shortSide = isGif ? gifSide : pngSide;
+	const setShortSide = isGif ? setGifSide : setPngSide;
+
 	const handleExport = async () => {
 		if (!activeProject) return;
 
@@ -118,8 +149,13 @@ function ExportPopover({
 			options: {
 				format,
 				quality,
-				fps: activeProject.settings.fps,
+				fps: isGif
+					? { numerator: gifFps, denominator: 1 }
+					: activeProject.settings.fps,
 				includeAudio: shouldIncludeAudio,
+				...(isVideoFormat(format)
+					? {}
+					: { shortSide, transparent: isTransparent, loop: shouldLoop }),
 			},
 		});
 
@@ -128,12 +164,8 @@ function ExportPopover({
 			return;
 		}
 
-		if (result.success && result.buffer) {
-			downloadBuffer({
-				buffer: result.buffer,
-				filename: `${activeProject.metadata.name}${getExportFileExtension({ format })}`,
-				mimeType: getExportMimeType({ format }),
-			});
+		if (result.success && result.blob && result.filename) {
+			downloadBlob({ blob: result.blob, filename: result.filename });
 
 			editor.project.clearExportState();
 			onOpenChange(false);
@@ -180,76 +212,96 @@ function ExportPopover({
 													}
 												}}
 											>
-												<div className="flex items-center space-x-2">
-													<RadioGroupItem value="mp4" id="mp4" />
-													<Label htmlFor="mp4">
-														MP4 (H.264) - Better compatibility
-													</Label>
-												</div>
-												<div className="flex items-center space-x-2">
-													<RadioGroupItem value="webm" id="webm" />
-													<Label htmlFor="webm">
-														WebM (VP9) - Smaller file size
-													</Label>
-												</div>
+												{EXPORT_FORMAT_VALUES.map((value) => (
+													<div
+														key={value}
+														className="flex items-center space-x-2"
+													>
+														<RadioGroupItem value={value} id={value} />
+														<Label htmlFor={value}>{FORMAT_LABELS[value]}</Label>
+													</div>
+												))}
 											</RadioGroup>
 										</SectionContent>
 									</Section>
 
-									<Section collapsible defaultOpen={false}>
-										<SectionHeader>
-											<SectionTitle>Quality</SectionTitle>
-										</SectionHeader>
-										<SectionContent>
-											<RadioGroup
-												value={quality}
-												onValueChange={(value) => {
-													if (isExportQuality(value)) {
-														setQuality(value);
-													}
-												}}
-											>
-												<div className="flex items-center space-x-2">
-													<RadioGroupItem value="low" id="low" />
-													<Label htmlFor="low">Low - Smallest file size</Label>
-												</div>
-												<div className="flex items-center space-x-2">
-													<RadioGroupItem value="medium" id="medium" />
-													<Label htmlFor="medium">Medium - Balanced</Label>
-												</div>
-												<div className="flex items-center space-x-2">
-													<RadioGroupItem value="high" id="high" />
-													<Label htmlFor="high">High - Recommended</Label>
-												</div>
-												<div className="flex items-center space-x-2">
-													<RadioGroupItem value="very_high" id="very_high" />
-													<Label htmlFor="very_high">
-														Very high - Largest file size
-													</Label>
-												</div>
-											</RadioGroup>
-										</SectionContent>
-									</Section>
+									{isVideoFormat(format) ? (
+										<>
+											<Section collapsible defaultOpen={false}>
+												<SectionHeader>
+													<SectionTitle>Quality</SectionTitle>
+												</SectionHeader>
+												<SectionContent>
+													<RadioGroup
+														value={quality}
+														onValueChange={(value) => {
+															if (isExportQuality(value)) {
+																setQuality(value);
+															}
+														}}
+													>
+														<div className="flex items-center space-x-2">
+															<RadioGroupItem value="low" id="low" />
+															<Label htmlFor="low">Low - Smallest file size</Label>
+														</div>
+														<div className="flex items-center space-x-2">
+															<RadioGroupItem value="medium" id="medium" />
+															<Label htmlFor="medium">Medium - Balanced</Label>
+														</div>
+														<div className="flex items-center space-x-2">
+															<RadioGroupItem value="high" id="high" />
+															<Label htmlFor="high">High - Recommended</Label>
+														</div>
+														<div className="flex items-center space-x-2">
+															<RadioGroupItem value="very_high" id="very_high" />
+															<Label htmlFor="very_high">
+																Very high - Largest file size
+															</Label>
+														</div>
+													</RadioGroup>
+												</SectionContent>
+											</Section>
 
-									<Section collapsible defaultOpen={false}>
-										<SectionHeader>
-											<SectionTitle>Audio</SectionTitle>
-										</SectionHeader>
-										<SectionContent>
-											<div className="flex items-center space-x-2">
-												<Checkbox
-													id="include-audio"
-													checked={shouldIncludeAudio}
-													onCheckedChange={(checked) =>
-														setShouldIncludeAudio(!!checked)
-													}
-												/>
-												<Label htmlFor="include-audio">
-													Include audio in export
-												</Label>
-											</div>
-										</SectionContent>
-									</Section>
+											<Section collapsible defaultOpen={false}>
+												<SectionHeader>
+													<SectionTitle>Audio</SectionTitle>
+												</SectionHeader>
+												<SectionContent>
+													<div className="flex items-center space-x-2">
+														<Checkbox
+															id="include-audio"
+															checked={shouldIncludeAudio}
+															onCheckedChange={(checked) =>
+																setShouldIncludeAudio(!!checked)
+															}
+														/>
+														<Label htmlFor="include-audio">
+															Include audio in export
+														</Label>
+													</div>
+												</SectionContent>
+											</Section>
+										</>
+									) : (
+										<ImageOptions
+											canvasSize={canvasSize}
+											sides={sides}
+											shortSide={shortSide}
+											onShortSideChange={setShortSide}
+											isTransparent={isTransparent}
+											onTransparentChange={setIsTransparent}
+											gif={
+												isGif
+													? {
+															fps: gifFps,
+															onFpsChange: setGifFps,
+															shouldLoop,
+															onLoopChange: setShouldLoop,
+														}
+													: null
+											}
+										/>
+									)}
 								</div>
 
 								<div className="p-3 pt-0">
@@ -286,6 +338,109 @@ function ExportPopover({
 				</>
 			)}
 		</PopoverContent>
+	);
+}
+
+function ImageOptions({
+	canvasSize,
+	sides,
+	shortSide,
+	onShortSideChange,
+	isTransparent,
+	onTransparentChange,
+	gif,
+}: {
+	canvasSize: { width: number; height: number };
+	sides: number[];
+	shortSide: number | undefined;
+	onShortSideChange: (side: number | undefined) => void;
+	isTransparent: boolean;
+	onTransparentChange: (isTransparent: boolean) => void;
+	gif: {
+		fps: number;
+		onFpsChange: (fps: number) => void;
+		shouldLoop: boolean;
+		onLoopChange: (shouldLoop: boolean) => void;
+	} | null;
+}) {
+	const sizeLabel = (side: number | undefined) => {
+		const { width, height } = scaleToShortSide({
+			...canvasSize,
+			shortSide: side,
+		});
+		return `${width} × ${height}`;
+	};
+	return (
+		<Section collapsible defaultOpen>
+			<SectionHeader>
+				<SectionTitle>Picture</SectionTitle>
+			</SectionHeader>
+			<SectionContent>
+				<div className="flex flex-col gap-3">
+					<div className="flex items-center justify-between gap-3">
+						<Label htmlFor="export-size">Size</Label>
+						<Select
+							value={shortSide === undefined ? FULL_SIZE : String(shortSide)}
+							onValueChange={(value) =>
+								onShortSideChange(
+									value === FULL_SIZE ? undefined : Number(value),
+								)
+							}
+						>
+							<SelectTrigger id="export-size" className="w-40">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value={FULL_SIZE}>{sizeLabel(undefined)}</SelectItem>
+								{sides.map((side) => (
+									<SelectItem key={side} value={String(side)}>
+										{sizeLabel(side)}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</div>
+					{gif && (
+						<div className="flex items-center justify-between gap-3">
+							<Label htmlFor="export-gif-fps">Frames per second</Label>
+							<Select
+								value={String(gif.fps)}
+								onValueChange={(value) => gif.onFpsChange(Number(value))}
+							>
+								<SelectTrigger id="export-gif-fps" className="w-40">
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{GIF_FPS_VALUES.map((fps) => (
+										<SelectItem key={fps} value={String(fps)}>
+											{fps}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+					)}
+					<div className="flex items-center space-x-2">
+						<Checkbox
+							id="export-transparent"
+							checked={isTransparent}
+							onCheckedChange={(checked) => onTransparentChange(!!checked)}
+						/>
+						<Label htmlFor="export-transparent">Transparent background</Label>
+					</div>
+					{gif && (
+						<div className="flex items-center space-x-2">
+							<Checkbox
+								id="export-loop"
+								checked={gif.shouldLoop}
+								onCheckedChange={(checked) => gif.onLoopChange(!!checked)}
+							/>
+							<Label htmlFor="export-loop">Repeat forever</Label>
+						</div>
+					)}
+				</div>
+			</SectionContent>
+		</Section>
 	);
 }
 

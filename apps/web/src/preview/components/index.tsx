@@ -147,6 +147,7 @@ function PreviewCanvas({
 	const editor = useEditor();
 	const activeProject = useEditor((e) => e.project.getActive());
 	const renderTree = useEditor((e) => e.renderer.getRenderTree());
+	const previewVersion = useEditor((e) => e.renderer.getPreviewVersion());
 	const viewport = usePreviewViewportState({
 		canvasHeight: nativeHeight,
 		canvasWidth: nativeWidth,
@@ -181,6 +182,11 @@ function PreviewCanvas({
 			}
 		};
 	}, [renderer]);
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a new version means draw again
+	useEffect(() => {
+		lastFrameRef.current = -1;
+	}, [previewVersion]);
 
 	const render = useCallback(() => {
 		if (!renderTree || renderingRef.current) return;

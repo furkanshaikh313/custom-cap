@@ -38,6 +38,7 @@ import {
 	type PlacedTransform,
 } from "@/scene3d/projection";
 import { resolveTextOutlineShadow } from "@/text/outline-shadow";
+import { getCanvasVersion } from "@/services/video-cache/canvas-version";
 import { GroupNode } from "../nodes/group-node";
 
 type LayerItemDescriptor = Extract<FrameItemDescriptor, { type: "layer" }>;
@@ -45,9 +46,11 @@ type LayerItemDescriptor = Extract<FrameItemDescriptor, { type: "layer" }>;
 export async function buildFrameDescriptor({
 	node,
 	renderer,
+	transparent = false,
 }: {
 	node: AnyBaseNode;
 	renderer: CanvasRenderer;
+	transparent?: boolean;
 }): Promise<{
 	frame: FrameDescriptor;
 	textures: TextureUploadDescriptor[];
@@ -71,7 +74,7 @@ export async function buildFrameDescriptor({
 			width: renderer.width,
 			height: renderer.height,
 			clear: {
-				color: [0, 0, 0, 1],
+				color: [0, 0, 0, transparent ? 0 : 1],
 			},
 			items,
 		},
@@ -894,7 +897,7 @@ function transformHash(transform: QuadTransformDescriptor): string {
 	return `${transform.centerX}:${transform.centerY}:${transform.width}:${transform.height}:${transform.rotationDegrees}:${transform.flipX ? 1 : 0}:${transform.flipY ? 1 : 0}`;
 }
 
-// Stable identity key for CanvasImageSource. Using a WeakMap → counter keeps
+// Identity key for what a CanvasImageSource shows. Using a WeakMap → counter keeps
 // hash string length bounded and avoids holding sources alive.
 const identityKeys = new WeakMap<object, number>();
 let nextIdentity = 1;
@@ -905,7 +908,7 @@ function identityKey(source: CanvasImageSource): string {
 			key = nextIdentity++;
 			identityKeys.set(source, key);
 		}
-		return `@${key}`;
+		return `@${key}.${getCanvasVersion(source)}`;
 	}
 	return "@?";
 }

@@ -15,6 +15,17 @@ export function downloadBlob({
 	URL.revokeObjectURL(url);
 }
 
+/** A name that every system accepts for a file. */
+export function toFileName({
+	name,
+	fallback,
+}: {
+	name: string;
+	fallback: string;
+}): string {
+	return name.replace(/[<>:"/\\|?*]/g, "-").trim() || fallback;
+}
+
 export function findScrollParent({
 	element,
 }: {

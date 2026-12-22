@@ -21,6 +21,7 @@ import {
 	migrations,
 	runStorageMigrations,
 } from "@/services/storage/migrations";
+import { upgradeProject } from "@/services/storage/migrations/upgrade";
 import { mapElementsDeep } from "@/groups/tree";
 import type { Bookmark, SceneTracks, TScene } from "@/timeline";
 import { roundMediaTime } from "@/wasm";
@@ -294,6 +295,34 @@ class StorageService {
 		await this.projectsAdapter.set({
 			key: project.metadata.id,
 			value: serializedProject,
+		});
+	}
+
+	/** A project exactly as it is stored. */
+	async getStoredProject({
+		id,
+	}: {
+		id: string;
+	}): Promise<SerializedProject | null> {
+		await this.ensureMigrations();
+		return this.projectsAdapter.get(id);
+	}
+
+	/** Stores a project from elsewhere, and brings it up to the current format. */
+	async addStoredProject({
+		project,
+	}: {
+		project: SerializedProject;
+	}): Promise<void> {
+		const { id } = project.metadata;
+		const upgraded = await upgradeProject({
+			project: { ...project, id },
+			projectId: id,
+			migrations,
+		});
+		await this.projectsAdapter.set({
+			key: id,
+			value: upgraded as unknown as SerializedProject,
 		});
 	}
 

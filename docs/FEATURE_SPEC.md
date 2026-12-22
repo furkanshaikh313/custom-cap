@@ -275,7 +275,7 @@ app itself could not be opened, so nothing here has been compared with it.
 - Verified in the browser: every effect on a transparent layer, a set of them on a video clip, splits,
   keyframed speed, a mask with Shake, effects on their own track, and an export matching the preview.
 - Known: a video can show a neighbouring frame at the same time depending on where the playhead came from.
-  Seen without any effects; not investigated.
+  Fixed in Phase 9.
 - The GPU engine changed: rebuild and copy the WASM package (see the build note above).
 
 ### 2026-12-22: Phase 7, shapes and styling
@@ -329,4 +329,31 @@ Original work; not compared with Alight Motion (see Phase 5).
 - Fixed after Phase 8 (older bug): undoing the removal of a media file could lose the file. Removing now
   only marks it (`removedAt`); the file is deleted when the project next loads, or sooner when an import
   needs the space, in which case undo says the file is gone. Opening a project clears the undo history.
+- The GPU engine changed: rebuild and copy the WASM package (see the build note above).
+
+### 2026-12-22: Phase 9, saving and sharing
+Original work; not compared with Alight Motion (see Phase 5).
+- **Export formats** (Export menu): animated GIF, PNG sequence in a zip, and a still of the current frame,
+  next to MP4 and WebM. Size, frame rate, transparent background and looping where they apply. The GIF
+  encoder and zip writer are our own (`export/gif/`, `utils/zip.ts`). Transparency is read by drawing
+  the frame a second time through the `alpha-view` shader, as the output canvas can't hold it.
+- **Fonts**: import TTF, OTF, WOFF or WOFF2 under "My fonts" in the font picker, and star favorites. The Text
+  tab now uses the picker. Fonts are kept in this browser (`fonts/custom-fonts.ts`).
+- **Saved elements**: "Save to library" in the clip menu, or the Saved tab. One or more clips with their
+  media, for use in any project. Inserting is one undo step; deleting has an Undo (`saved-elements/`).
+- **Project files**: "Save as file" makes a `.customcap` with the project, its media and imported fonts;
+  "Open file" on the projects page adds it as a new project. Older versions are upgraded while opening
+  (`project/project-file.ts`). Missing media is reported when saving.
+- Fixed on the way (older bugs): video frames could go stale, in the preview and in exports, because a
+  reused canvas passed for an unchanged picture, and two clips of one video at the same moment showed each
+  other's frames. Each simultaneous clip now has its own reader (`services/video-cache/`), and renders
+  take turns. The preview no longer keeps showing the last exported frame. A stored record's own `id`
+  could override its key and overwrite another project.
+- Known: stored projects from older versions are not upgraded when the app starts. The migration runner
+  passes its storage settings in the wrong form (also in upstream). Not changed here.
+- Limits: GIF has 256 colours a frame and only on or off transparency. A zip or project file stops at 4 GB.
+- Verified in the browser: all five formats, frames against the source video, transparency, scrubbing
+  during an export, font import and reload, saving and inserting elements across projects, and saving and
+  opening a project file, also a damaged one. Not checked: cancelling an image export, removing a font,
+  renaming a saved element, saving a sound on its own, WOFF2, and very large files.
 - The GPU engine changed: rebuild and copy the WASM package (see the build note above).

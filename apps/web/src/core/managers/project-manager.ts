@@ -24,7 +24,16 @@ import {
 	runStorageMigrations,
 	type MigrationProgress,
 } from "@/services/storage/migrations";
+import { customFonts } from "@/fonts/custom-fonts";
 import { loadFonts } from "@/fonts/google-fonts";
+import {
+	isUsableProject,
+	PROJECT_FILE_EXTENSION,
+	readProjectFile,
+	writeProjectFile,
+} from "@/project/project-file";
+import { usedMediaIds } from "@/saved-elements/layers";
+import { toFileName } from "@/utils/browser";
 import { calculateTotalDuration } from "@/timeline";
 import { DEFAULTS } from "@/timeline/defaults";
 import { getElementFontFamilies } from "@/timeline/element-utils";
@@ -484,6 +493,96 @@ export class ProjectManager {
 					error instanceof Error ? error.message : "Please try again",
 			});
 			throw error;
+		}
+	}
+
+	/** The project, its media and the user's fonts it needs, as one file. */
+	async createProjectFile({ id }: { id: string }): Promise<{
+		blob: Blob;
+		filename: string;
+		/** Media that is used but whose file is gone. */
+		missingMedia: number;
+	}> {
+		if (this.active?.metadata.id === id) await this.saveCurrentProject();
+		const stored = await storageService.getStoredProject({ id });
+		if (!stored) throw new Error("Project not found");
+		const media = await storageService.loadAllMediaAssets({ projectId: id });
+		for (const { url } of media) if (url) URL.revokeObjectURL(url);
+
+		const allTracks = stored.scenes.map(({ tracks }) => tracks);
+		const known = new Set(media.map((asset) => asset.id));
+		const used = new Set(allTracks.flatMap((tracks) => [...usedMediaIds(tracks)]));
+		await customFonts.load();
+		const fonts = customFonts.getFonts({
+			families: allTracks.flatMap((tracks) =>
+				getElementFontFamilies({ tracks }),
+			),
+		});
+		const name = toFileName({
+			name: stored.metadata.name,
+			fallback: "project",
+		});
+		return {
+			blob: await writeProjectFile({ project: stored, media, fonts }),
+			filename: `${name}${PROJECT_FILE_EXTENSION}`,
+			missingMedia: [...used].filter((mediaId) => !known.has(mediaId)).length,
+		};
+	}
+
+	/** Adds a project from a file, always as a new project. Returns its id. */
+	async openProjectFile({ file }: { file: Blob }): Promise<string> {
+		await this.ensureStorageMigrations();
+		const contents = await readProjectFile({
+			file,
+			currentVersion: CURRENT_PROJECT_VERSION,
+		});
+		const id = generateUUID();
+		try {
+			for (const mediaAsset of contents.media) {
+				await storageService.saveMediaAsset({ projectId: id, mediaAsset });
+			}
+			const now = new Date().toISOString();
+			await storageService.addStoredProject({
+				project: {
+					...contents.project,
+					metadata: {
+						...contents.project.metadata,
+						id,
+						createdAt: now,
+						updatedAt: now,
+					},
+				},
+			});
+			const project = (await storageService.loadProject({ id }))?.project;
+			if (!project || !isUsableProject(project)) {
+				throw new Error("The project in this file is damaged");
+			}
+			await this.addMissingFonts(contents.fonts);
+			this.updateMetadata(project);
+			return id;
+		} catch (error) {
+			await Promise.allSettled([
+				storageService.deleteProjectMedia({ projectId: id }),
+				storageService.deleteProject({ id }),
+			]);
+			throw error;
+		}
+	}
+
+	/** The user's own version of a font wins over one that came with a project. */
+	private async addMissingFonts(
+		fonts: Array<{ name: string; data: Blob }>,
+	): Promise<void> {
+		if (fonts.length === 0) return;
+		await customFonts.load();
+		const { failed } = await customFonts.import({
+			files: fonts,
+			keepExisting: true,
+		});
+		if (failed.length > 0) {
+			toast.warning("Some of the project's fonts couldn't be added", {
+				description: failed.map(({ fileName }) => fileName).join(", "),
+			});
 		}
 	}
 

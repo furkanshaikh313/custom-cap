@@ -35,6 +35,7 @@ import {
 	ContextMenuSeparator,
 	ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { saveElements } from "@/saved-elements/actions";
 import type { SelectionBoxBounds } from "@/selection/types";
 import type {
 	TimelineElement as TimelineElementType,
@@ -72,6 +73,7 @@ import {
 	Copy01Icon,
 	PaintBrush01Icon,
 	Layers01Icon,
+	Bookmark02Icon,
 	ViewIcon,
 	ViewOffSlashIcon,
 	VolumeHighIcon,
@@ -244,6 +246,7 @@ export function TimelineElement({
 	dragView,
 	isDropTarget = false,
 }: TimelineElementProps) {
+	const editor = useEditor();
 	const mediaAssets = useEditor((e) => e.media.getAssets());
 	const { selectedElements } = useElementSelection();
 	const requestRevealMedia = useAssetsPanelStore((s) => s.requestRevealMedia);
@@ -479,6 +482,20 @@ export function TimelineElement({
 					<CopyMenuItem />
 					{isVisualElement(element) && <StyleMenuItems />}
 					{element.type !== "audio" && <GroupMenuItems element={element} />}
+					<ContextMenuItem
+						icon={<HugeiconsIcon icon={Bookmark02Icon} />}
+						onClick={(event: React.MouseEvent) => {
+							event.stopPropagation();
+							void saveElements({
+								editor,
+								elements: isCurrentElementSelected
+									? selectedElements
+									: [{ trackId: track.id, elementId: element.id }],
+							});
+						}}
+					>
+						Save to library
+					</ContextMenuItem>
 					{selectedElements.length === 1 && (
 						<ActionMenuItem
 							action="duplicate-selected"

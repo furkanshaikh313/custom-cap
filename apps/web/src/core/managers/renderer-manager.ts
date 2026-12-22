@@ -1,25 +1,56 @@
 import type { EditorCore } from "@/core";
 import type { RootNode } from "@/services/renderer/nodes/root-node";
-import type { ExportOptions, ExportResult } from "@/export";
-import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
+import {
+	getExportFileExtension,
+	getExportMimeType,
+	isVideoFormat,
+	type ExportOptions,
+	type ExportResult,
+} from "@/export";
+import {
+	exportGif,
+	exportPngSequence,
+	FrameReader,
+} from "@/services/renderer/image-exporter";
 import { SceneExporter } from "@/services/renderer/scene-exporter";
 import { buildScene } from "@/services/renderer/scene-builder";
 import { createTimelineAudioBuffer } from "@/media/audio";
 import { calculateTotalDuration } from "@/timeline";
 import { formatTimecode } from "opencut-wasm";
-import { frameRateToFloat } from "@/fps/utils";
-import { downloadBlob } from "@/utils/browser";
+import { customFonts } from "@/fonts/custom-fonts";
+import type { TBackground } from "@/project/types";
+import { wasmCompositor } from "@/services/renderer/compositor/wasm-compositor";
+import { downloadBlob, toFileName } from "@/utils/browser";
 
 type SnapshotResult =
 	| { success: true; blob: Blob; filename: string }
 	| { success: false; error: string };
 
+const NO_BACKGROUND: TBackground = { type: "color", color: "transparent" };
+
 export class RendererManager {
 	private renderTree: RootNode | null = null;
+	private previewVersion = 0;
 	private _isDegraded = false;
 	private listeners = new Set<() => void>();
 
-	constructor(private editor: EditorCore) {}
+	constructor(private editor: EditorCore) {
+		customFonts.subscribe(() => {
+			wasmCompositor.forgetTextures();
+			this.redrawPreview();
+		});
+	}
+
+	/** Changes when the preview has to draw again though nothing was edited. */
+	getPreviewVersion(): number {
+		return this.previewVersion;
+	}
+
+	/** The preview and exports share a canvas, so what is on it can be stale. */
+	redrawPreview(): void {
+		this.previewVersion++;
+		this.notify();
+	}
 
 	get isDegraded(): boolean {
 		return this._isDegraded;
@@ -79,7 +110,13 @@ export class RendererManager {
 		}
 	}
 
-	private async createSnapshot(): Promise<SnapshotResult> {
+	private async createSnapshot({
+		shortSide,
+		transparent,
+	}: Pick<
+		ExportOptions,
+		"shortSide" | "transparent"
+	> = {}): Promise<SnapshotResult> {
 		try {
 			const activeProject = this.editor.project.getActive();
 
@@ -99,41 +136,27 @@ export class RendererManager {
 				mediaAssets: this.editor.media.getAssets(),
 				duration,
 				canvasSize,
-				background,
+				background: transparent ? NO_BACKGROUND : background,
 			});
 			const renderTime = Math.min(
 				this.editor.playback.getCurrentTime(),
 				this.editor.timeline.getLastFrameTime(),
 			);
 
-			const renderer = new CanvasRenderer({
+			const reader = new FrameReader({
 				width: canvasSize.width,
 				height: canvasSize.height,
 				fps,
+				shortSide,
+				transparent,
 			});
-
-			const tempCanvas = document.createElement("canvas");
-			tempCanvas.width = canvasSize.width;
-			tempCanvas.height = canvasSize.height;
-
-			await renderer.renderToCanvas({
-				node: renderTree,
-				time: renderTime,
-				targetCanvas: tempCanvas,
-			});
-
-			const blob = await new Promise<Blob | null>((resolve) => {
-				tempCanvas.toBlob((result) => resolve(result), "image/png");
-			});
-
-			if (!blob) {
-				return { success: false, error: "Failed to create image" };
-			}
+			const blob = await reader.readPng({ node: renderTree, time: renderTime });
 
 			const timecode = formatTimecode({ time: renderTime, rate: fps })!.replace(/:/g, "-");
-			const safeName =
-				activeProject.metadata.name.replace(/[<>:"/\\|?*]/g, "-").trim() ||
-				"snapshot";
+			const safeName = toFileName({
+				name: activeProject.metadata.name,
+				fallback: "snapshot",
+			});
 			const filename = `${safeName}-${timecode}.png`;
 
 			return { success: true, blob, filename };
@@ -143,6 +166,8 @@ export class RendererManager {
 				success: false,
 				error: error instanceof Error ? error.message : "Unknown error",
 			};
+		} finally {
+			this.redrawPreview();
 		}
 	}
 
@@ -155,9 +180,14 @@ export class RendererManager {
 		onProgress?: ({ progress }: { progress: number }) => void;
 		onCancel?: () => boolean;
 	}): Promise<ExportResult> {
-		const { format, quality, fps, includeAudio } = options;
+		const { format, quality, fps, shortSide, transparent } = options;
+		const includeAudio = options.includeAudio && isVideoFormat(format);
 
 		try {
+			if (format === "png") {
+				return await this.createSnapshot({ shortSide, transparent });
+			}
+
 			// Always the whole scene, also while a group is open.
 			const { tracks } = this.editor.scenes.getRootScene();
 			const mediaAssets = this.editor.media.getAssets();
@@ -190,8 +220,33 @@ export class RendererManager {
 				mediaAssets,
 				duration,
 				canvasSize,
-				background: activeProject.settings.background,
+				background: transparent
+					? NO_BACKGROUND
+					: activeProject.settings.background,
 			});
+			const filename = `${toFileName({
+				name: activeProject.metadata.name,
+				fallback: "project",
+			})}${getExportFileExtension({ format })}`;
+
+			if (!isVideoFormat(format)) {
+				const params = {
+					...canvasSize,
+					node: scene,
+					fps: exportFps,
+					shortSide,
+					transparent,
+					onProgress: (progress: number) => onProgress?.({ progress }),
+					isCancelled: () => onCancel?.() ?? false,
+				};
+				const blob =
+					format === "gif"
+						? await exportGif({ ...params, loop: options.loop })
+						: await exportPngSequence(params);
+				return blob
+					? { success: true, blob, filename }
+					: { success: false, cancelled: true };
+			}
 
 			const exporter = new SceneExporter({
 				width: canvasSize.width,
@@ -234,7 +289,8 @@ export class RendererManager {
 
 				return {
 					success: true,
-					buffer,
+					blob: new Blob([buffer], { type: getExportMimeType({ format }) }),
+					filename,
 				};
 			} finally {
 				clearInterval(cancelInterval);
@@ -245,6 +301,8 @@ export class RendererManager {
 				success: false,
 				error: error instanceof Error ? error.message : "Unknown export error",
 			};
+		} finally {
+			this.redrawPreview();
 		}
 	}
 

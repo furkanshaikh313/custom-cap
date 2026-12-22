@@ -11,6 +11,7 @@ import { StickersView } from "@/stickers/components/assets-view";
 import { TextView } from "@/text/components/assets-view";
 import { AdjustmentView, EffectsView, FiltersView } from "@/effects/components/assets-view";
 import { TransitionsView } from "@/transitions/components/assets-view";
+import { SavedView } from "@/saved-elements/saved-view";
 import { TemplatesView } from "@/templates/templates-view";
 
 export function AssetsPanel() {
@@ -19,6 +20,7 @@ export function AssetsPanel() {
 	const viewMap: Record<Tab, React.ReactNode> = {
 		media: <MediaView />,
 		templates: <TemplatesView />,
+		saved: <SavedView />,
 		sounds: <AudioLibraryView />,
 		text: <TextView />,
 		stickers: <StickersView />,

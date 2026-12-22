@@ -110,6 +110,12 @@ const SHADERS: &[ShaderSpec] = &[
         layout: UniformLayout::Packed(&[("u_color", 3), ("u_amount", 1)]),
     },
     ShaderSpec {
+        id: "alpha-view",
+        source: include_str!("shaders/alpha_view.wgsl"),
+        param_vec4s: DEFAULT_PARAM_VEC4S,
+        layout: UniformLayout::Packed(&[]),
+    },
+    ShaderSpec {
         id: "transition-wipe",
         source: include_str!("shaders/transition_wipe.wgsl"),
         param_vec4s: DEFAULT_PARAM_VEC4S,
@@ -657,7 +663,11 @@ mod tests {
                 assert!(total <= spec.param_vec4s * 4, "{} uses {total} params", spec.id);
             }
             assert!(HEADER_FLOATS + spec.param_vec4s * 4 <= MAX_UNIFORM_FLOATS, "{} is too big", spec.id);
-            if matches!(spec.layout, UniformLayout::GaussianBlur) {
+            // The blur has its own layout, and some shaders take no parameters.
+            if matches!(
+                spec.layout,
+                UniformLayout::GaussianBlur | UniformLayout::Packed(&[])
+            ) {
                 continue;
             }
             let declared = format!("params: array<vec4f, {}>", spec.param_vec4s);

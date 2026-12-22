@@ -14,10 +14,12 @@ export function takeLayers({
 	tracks,
 	elements,
 	createId,
+	allowAudioOnly = false,
 }: {
 	tracks: SceneTracks;
 	elements: readonly ElementRef[];
 	createId: () => string;
+	allowAudioOnly?: boolean;
 }): {
 	/** The timeline without the layers. */
 	remaining: SceneTracks;
@@ -32,7 +34,7 @@ export function takeLayers({
 	const taken = allTracks(tracks).flatMap((track) =>
 		(track.elements as TimelineElement[]).filter(isTaken),
 	);
-	if (!taken.some(({ type }) => type !== "audio")) return null;
+	if (!taken.some(({ type }) => allowAudioOnly || type !== "audio")) return null;
 
 	const startTime = Math.min(...taken.map((element) => element.startTime));
 	const endTime = Math.max(

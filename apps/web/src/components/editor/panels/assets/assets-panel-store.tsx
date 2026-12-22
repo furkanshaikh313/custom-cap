@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import {
 	ArrowRightDoubleIcon,
+	Bookmark02Icon,
 	ClosedCaptionIcon,
 	Folder03Icon,
 	Happy01Icon,
@@ -19,6 +20,7 @@ import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 export const TAB_KEYS = [
 	"media",
 	"templates",
+	"saved",
 	"sounds",
 	"text",
 	"stickers",
@@ -46,6 +48,10 @@ export const tabs = {
 	templates: {
 		icon: createHugeiconsIcon({ icon: DashboardSquare02Icon }),
 		label: "Templates",
+	},
+	saved: {
+		icon: createHugeiconsIcon({ icon: Bookmark02Icon }),
+		label: "Saved",
 	},
 	sounds: {
 		icon: createHugeiconsIcon({ icon: HeadphonesIcon }),

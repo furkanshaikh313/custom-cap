@@ -10,8 +10,6 @@ import { DEPTH_PARAM_KEYS } from "@/scene3d/camera";
 import { applyLink, renameLinkIds } from "@/linking/links";
 import {
 	hasTransformKeyframes,
-	mapSceneElements,
-	releaseOrphanedLinks,
 	transformToParams,
 	worldTransformAt,
 	indexElements,
@@ -27,8 +25,9 @@ import type {
 import { buildGraphicElement, isVisualElement } from "@/timeline/element-utils";
 import { generateUUID } from "@/utils/id";
 import { measureLayers } from "./box";
-import { spreadTracks, takeLayers } from "./build";
+import { spreadTracks } from "./build";
 import { placeOnOuterTimeline } from "./crop";
+import { isolateLayers } from "./isolate";
 import {
 	collectElementsDeep,
 	findGroup,
@@ -49,35 +48,16 @@ class GroupLayersCommand extends Command {
 	execute(): CommandResult | undefined {
 		const editor = EditorCore.getInstance();
 		const before = editor.scenes.getActiveScene().tracks;
-		const taken = takeLayers({
+		const taken = isolateLayers({
 			tracks: before,
 			elements: this.elements,
+			time: editor.playback.getCurrentTime(),
 			createId: generateUUID,
 		});
 		if (!taken) return;
 		this.before = before;
 
-		const ids = new Set(this.elements.map(({ elementId }) => elementId));
-		// Layers that followed something outside the group stay where they are.
-		const released = indexElements({
-			tracks: releaseOrphanedLinks({
-				before,
-				after: mapElements({
-					tracks: before,
-					update: (element) => (ids.has(element.id) ? element : null),
-				}),
-				time: editor.playback.getCurrentTime(),
-			}),
-		});
-		const inside = mapSceneElements({
-			tracks: taken.inside,
-			update: (element) => {
-				const free = released.get(element.id);
-				return free
-					? ({ ...free, startTime: element.startTime } as TimelineElement)
-					: element;
-			},
-		});
+		const { inside } = taken;
 		const box = measureLayers({
 			tracks: inside,
 			mediaAssets: editor.media.getAssets(),

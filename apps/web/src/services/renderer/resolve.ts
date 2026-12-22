@@ -60,6 +60,8 @@ type ResolveContext = {
 	time: number;
 	/** The camera of the timeline the layers are on, if one is on screen. */
 	cameraAt: ReturnType<CameraLookup>;
+	/** Stands for this render, also inside groups. */
+	pass: object;
 };
 
 export async function resolveRenderTree({
@@ -80,6 +82,7 @@ export async function resolveRenderTree({
 				node instanceof RootNode
 					? (node.params.cameraLookup?.(time) ?? null)
 					: null,
+			pass: {},
 		},
 	});
 }
@@ -441,6 +444,7 @@ async function resolveVideoNode({
 		mediaId: node.params.mediaId,
 		file: node.params.file,
 		time: mediaTimeToSeconds({ time: roundMediaTime({ time: sourceTimeTicks }) }),
+		pass: context.pass,
 	});
 	if (!frame) {
 		return null;
@@ -580,6 +584,7 @@ async function resolveGroupNode({
 		renderer: context.renderer,
 		time,
 		cameraAt: params.cameraLookup(time),
+		pass: context.pass,
 	};
 	await Promise.all(
 		[...params.content, ...(params.matte?.nodes ?? [])].map((child) =>
@@ -710,7 +715,7 @@ async function resolveBlurBackgroundNode({
 		return null;
 	}
 
-	const backdropSource = await resolveBackdropSource({ node, clipTime });
+	const backdropSource = await resolveBackdropSource({ node, clipTime, context });
 	if (!backdropSource) {
 		return null;
 	}
@@ -735,9 +740,11 @@ async function resolveBlurBackgroundNode({
 async function resolveBackdropSource({
 	node,
 	clipTime,
+	context,
 }: {
 	node: BlurBackgroundNode;
 	clipTime: number;
+	context: ResolveContext;
 }): Promise<BackdropSource | null> {
 	if (node.params.mediaType === "video") {
 		const sourceTimeTicks =
@@ -750,6 +757,7 @@ async function resolveBackdropSource({
 			mediaId: node.params.mediaId,
 			file: node.params.file,
 			time: mediaTimeToSeconds({ time: roundMediaTime({ time: sourceTimeTicks }) }),
+		pass: context.pass,
 		});
 		if (!frame) {
 			return null;

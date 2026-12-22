@@ -12,6 +12,7 @@ import {
 	isRenderPerfEnabled,
 	recordWasmFrameProfile,
 } from "@/diagnostics/render-perf";
+import { getCanvasVersion } from "@/services/video-cache/canvas-version";
 import type {
 	ExternalTextureDescriptor,
 	FrameDescriptor,
@@ -35,6 +36,7 @@ type RenderedCacheEntry = {
 type ExternalCacheEntry = {
 	kind: "external";
 	source: CanvasImageSource;
+	version: number;
 	width: number;
 	height: number;
 };
@@ -87,6 +89,11 @@ class WasmCompositor {
 		}
 	}
 
+	/** Draws everything anew next time, for when the same text looks different. */
+	forgetTextures() {
+		this.syncTextures([]);
+	}
+
 	render(frame: FrameDescriptor) {
 		renderFrame(frame);
 		if (isRenderPerfEnabled()) {
@@ -98,9 +105,11 @@ class WasmCompositor {
 
 	private syncExternalTexture(texture: ExternalTextureDescriptor) {
 		const previous = this.cache.get(texture.id);
+		const version = getCanvasVersion(texture.source);
 		if (
 			previous?.kind === "external" &&
 			previous.source === texture.source &&
+			previous.version === version &&
 			previous.width === texture.width &&
 			previous.height === texture.height
 		) {
@@ -127,6 +136,7 @@ class WasmCompositor {
 		this.cache.set(texture.id, {
 			kind: "external",
 			source: texture.source,
+			version,
 			width: texture.width,
 			height: texture.height,
 		});

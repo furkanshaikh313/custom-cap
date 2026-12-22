@@ -72,7 +72,7 @@ export type TextureCanvasDrawFn = (
 /**
  * A layer texture whose pixels come from somewhere outside the renderer —
  * typically a decoded video/image frame or a sticker. Cached by reference
- * identity of the source object.
+ * identity of the source object and the version of what it shows.
  */
 export type ExternalTextureDescriptor = {
 	kind: "external";

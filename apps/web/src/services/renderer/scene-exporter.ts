@@ -17,14 +17,14 @@ import { mediaTimeToSeconds } from "opencut-wasm";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { frameRateToFloat } from "@/fps/utils";
 import type { RootNode } from "./nodes/root-node";
-import type { ExportFormat, ExportQuality } from "@/export";
+import type { ExportQuality, VideoFormat } from "@/export";
 import { CanvasRenderer } from "./canvas-renderer";
 
 type ExportParams = {
 	width: number;
 	height: number;
 	fps: FrameRate;
-	format: ExportFormat;
+	format: VideoFormat;
 	quality: ExportQuality;
 	shouldIncludeAudio?: boolean;
 	audioBuffer?: AudioBuffer;
@@ -46,7 +46,7 @@ export type SceneExporterEvents = {
 
 export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 	private renderer: CanvasRenderer;
-	private format: ExportFormat;
+	private format: VideoFormat;
 	private quality: ExportQuality;
 	private shouldIncludeAudio: boolean;
 	private audioBuffer?: AudioBuffer;
