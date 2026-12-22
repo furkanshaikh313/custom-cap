@@ -57,6 +57,10 @@ class StorageService {
 	private savedSoundsAdapter: IndexedDBAdapter<SavedSoundsData>;
 	private config: StorageConfig;
 	private migrationsPromise: Promise<void> | null = null;
+	/** The last change still running for each media file. */
+	private mediaWork = new Map<string, Promise<void>>();
+	/** Media removed in this session whose files are still stored. */
+	private removedMedia = new Map<string, { projectId: string; id: string }>();
 
 	constructor() {
 		this.config = {
@@ -108,10 +112,137 @@ class StorageService {
 	}: {
 		size: number;
 	}): Promise<StorageCapacityCheckResult> {
-		const quotaStatus = await readStorageQuotaStatus();
-		return evaluateStorageCapacity({
-			requiredBytes: size,
-			quotaStatus,
+		const check = async () =>
+			evaluateStorageCapacity({
+				requiredBytes: size,
+				quotaStatus: await readStorageQuotaStatus(),
+			});
+		const result = await check();
+		if (result.canStore || !(await this.freeRemovedMedia())) return result;
+		return check();
+	}
+
+	/** Runs changes to one media file one after another, in the order they were asked for. */
+	private inOrder<TResult>({
+		projectId,
+		id,
+		task,
+	}: {
+		projectId: string;
+		id: string;
+		task: () => Promise<TResult>;
+	}): Promise<TResult> {
+		const key = `${projectId}/${id}`;
+		const result = (this.mediaWork.get(key) ?? Promise.resolve()).then(task);
+		const settled = result
+			.catch(() => {})
+			.then(() => {
+				if (this.mediaWork.get(key) === settled) this.mediaWork.delete(key);
+			});
+		this.mediaWork.set(key, settled);
+		return result;
+	}
+
+	/**
+	 * Takes a media file out of the project but keeps it stored, so that undo
+	 * can bring it back. It is deleted when the project is next loaded, or
+	 * earlier when space is needed.
+	 */
+	removeMediaAsset({
+		projectId,
+		id,
+	}: {
+		projectId: string;
+		id: string;
+	}): Promise<void> {
+		return this.inOrder({
+			projectId,
+			id,
+			task: async () => {
+				const { mediaMetadataAdapter } = this.getProjectMediaAdapters({
+					projectId,
+				});
+				const metadata = await mediaMetadataAdapter.get(id);
+				if (!metadata) return;
+				await mediaMetadataAdapter.set({
+					key: id,
+					value: { ...metadata, removedAt: Date.now() },
+				});
+				this.removedMedia.set(`${projectId}/${id}`, { projectId, id });
+			},
+		});
+	}
+
+	/** Undoes `removeMediaAsset`. Fails when the file is gone for good. */
+	restoreMediaAsset({
+		projectId,
+		mediaAsset,
+	}: {
+		projectId: string;
+		mediaAsset: MediaAsset;
+	}): Promise<void> {
+		const { id } = mediaAsset;
+		return this.inOrder({
+			projectId,
+			id,
+			task: async () => {
+				const { mediaMetadataAdapter, mediaAssetsAdapter } =
+					this.getProjectMediaAdapters({ projectId });
+				const [file, metadata] = await Promise.all([
+					mediaAssetsAdapter.get(id),
+					mediaMetadataAdapter.get(id),
+				]);
+				if (file && metadata) {
+					const { removedAt: _removedAt, ...kept } = metadata;
+					await mediaMetadataAdapter.set({ key: id, value: kept });
+				} else {
+					// Works while the asset still has the file it was imported from.
+					await this.writeMediaAsset({ projectId, mediaAsset });
+				}
+				this.removedMedia.delete(`${projectId}/${id}`);
+			},
+		});
+	}
+
+	/** Deletes the files of media that was removed from a project earlier. */
+	async deleteRemovedMedia({ projectId }: { projectId: string }): Promise<void> {
+		const { mediaMetadataAdapter } = this.getProjectMediaAdapters({
+			projectId,
+		});
+		const all = await mediaMetadataAdapter.getAll();
+		await Promise.all(
+			all
+				.filter(({ removedAt }) => removedAt !== undefined)
+				.map(({ id }) => this.deleteIfRemoved({ projectId, id })),
+		);
+	}
+
+	/** Gives up on undoing removals to make space. Returns whether there were any. */
+	private async freeRemovedMedia(): Promise<boolean> {
+		const removed = [...this.removedMedia.values()];
+		await Promise.all(removed.map((media) => this.deleteIfRemoved(media)));
+		return removed.length > 0;
+	}
+
+	private deleteIfRemoved({
+		projectId,
+		id,
+	}: {
+		projectId: string;
+		id: string;
+	}): Promise<void> {
+		return this.inOrder({
+			projectId,
+			id,
+			task: async () => {
+				const { mediaMetadataAdapter } = this.getProjectMediaAdapters({
+					projectId,
+				});
+				// It may have been restored in the meantime.
+				const metadata = await mediaMetadataAdapter.get(id);
+				if (metadata?.removedAt === undefined) return;
+				await this.eraseMediaAsset({ projectId, id });
+			},
 		});
 	}
 
@@ -283,7 +414,21 @@ class StorageService {
 		await this.projectsAdapter.remove(id);
 	}
 
-	async saveMediaAsset({
+	saveMediaAsset({
+		projectId,
+		mediaAsset,
+	}: {
+		projectId: string;
+		mediaAsset: MediaAsset;
+	}): Promise<void> {
+		return this.inOrder({
+			projectId,
+			id: mediaAsset.id,
+			task: () => this.writeMediaAsset({ projectId, mediaAsset }),
+		});
+	}
+
+	private async writeMediaAsset({
 		projectId,
 		mediaAsset,
 	}: {
@@ -347,7 +492,7 @@ class StorageService {
 			mediaMetadataAdapter.get(id),
 		]);
 
-		if (!file || !metadata) return null;
+		if (!file || !metadata || metadata.removedAt !== undefined) return null;
 
 		let url: string;
 		if (metadata.type === "image" && (!file.type || file.type === "")) {
@@ -402,7 +547,21 @@ class StorageService {
 		return mediaItems;
 	}
 
-	async deleteMediaAsset({
+	deleteMediaAsset({
+		projectId,
+		id,
+	}: {
+		projectId: string;
+		id: string;
+	}): Promise<void> {
+		return this.inOrder({
+			projectId,
+			id,
+			task: () => this.eraseMediaAsset({ projectId, id }),
+		});
+	}
+
+	private async eraseMediaAsset({
 		projectId,
 		id,
 	}: {
@@ -416,6 +575,7 @@ class StorageService {
 			mediaAssetsAdapter.remove(id),
 			mediaMetadataAdapter.remove(id),
 		]);
+		this.removedMedia.delete(`${projectId}/${id}`);
 	}
 
 	async deleteProjectMedia({

@@ -109,6 +109,7 @@ export class ProjectManager {
 		this.active = newProject;
 		this.notify();
 
+		this.editor.command.clear();
 		this.editor.media.clearAllAssets();
 		this.editor.scenes.initializeScenes({
 			scenes: newProject.scenes,
@@ -134,6 +135,8 @@ export class ProjectManager {
 
 		this.editor.save.pause();
 		await this.ensureStorageMigrations();
+		// Undo steps belong to the project they were made in.
+		this.editor.command.clear();
 		this.editor.media.clearAllAssets();
 		this.editor.scenes.clearScenes();
 

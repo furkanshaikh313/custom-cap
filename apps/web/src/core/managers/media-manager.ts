@@ -88,6 +88,11 @@ export class MediaManager {
 		this.isLoading = true;
 		this.notify();
 
+		// Frees space only; nothing waits for it.
+		storageService.deleteRemovedMedia({ projectId }).catch((error) => {
+			console.error("Failed to clean up removed media:", error);
+		});
+
 		try {
 			const mediaAssets = await storageService.loadAllMediaAssets({
 				projectId,

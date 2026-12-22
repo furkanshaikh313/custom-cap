@@ -326,6 +326,7 @@ Original work; not compared with Alight Motion (see Phase 5).
   media used in a group, masks, text, strokes and motion blur in depth, dragging in depth, camera
   keyframes, and an export matching the preview. Not checked: the size and turn handles in depth, stickers
   in depth, and how fast many layers play.
-- Known, older problem: undoing the removal of a media file can leave the file unreadable, because it is
-  deleted from browser storage at once.
+- Fixed after Phase 8 (older bug): undoing the removal of a media file could lose the file. Removing now
+  only marks it (`removedAt`); the file is deleted when the project next loads, or sooner when an import
+  needs the space, in which case undo says the file is gone. Opening a project clears the undo history.
 - The GPU engine changed: rebuild and copy the WASM package (see the build note above).

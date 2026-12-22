@@ -1,4 +1,5 @@
 import { Command, type CommandResult } from "@/commands/base-command";
+import { toast } from "sonner";
 import { EditorCore } from "@/core";
 import type { MediaAsset } from "@/media/types";
 import { buildWaveformSourceKey } from "@/media/waveform-summary";
@@ -9,7 +10,7 @@ import { withoutMedia } from "@/groups/media";
 import type { SceneTracks } from "@/timeline";
 
 export class RemoveMediaAssetCommand extends Command {
-	private savedAssets: MediaAsset[] | null = null;
+	private assetIndex = 0;
 	private savedTracks: SceneTracks | null = null;
 	private removedAsset: MediaAsset | null = null;
 
@@ -32,24 +33,17 @@ export class RemoveMediaAssetCommand extends Command {
 		const editor = EditorCore.getInstance();
 		const assets = editor.media.getAssets();
 
-		this.savedAssets = [...assets];
 		this.savedTracks = editor.scenes.getRootScene().tracks;
 
-		this.removedAsset =
-			assets.find((media) => media.id === this.assetId) ?? null;
+		this.assetIndex = assets.findIndex((media) => media.id === this.assetId);
+		this.removedAsset = assets[this.assetIndex] ?? null;
 
 		if (!this.removedAsset) {
 			console.error("Media asset not found:", this.assetId);
 			return;
 		}
 
-		if (this.removedAsset.url) {
-			URL.revokeObjectURL(this.removedAsset.url);
-		}
-		if (this.removedAsset.thumbnailUrl) {
-			URL.revokeObjectURL(this.removedAsset.thumbnailUrl);
-		}
-
+		// The asset's URLs stay valid, because undo puts the same asset back.
 		videoCache.clearVideo({ mediaId: this.assetId });
 		waveformCache.clearSource({
 			sourceKey: buildWaveformSourceKey({
@@ -73,7 +67,7 @@ export class RemoveMediaAssetCommand extends Command {
 		}
 
 		storageService
-			.deleteMediaAsset({ projectId: this.projectId, id: this.assetId })
+			.removeMediaAsset({ projectId: this.projectId, id: this.assetId })
 			.catch((error) => {
 				console.error("Failed to delete media item:", error);
 			});
@@ -82,25 +76,20 @@ export class RemoveMediaAssetCommand extends Command {
 	undo(): void {
 		const editor = EditorCore.getInstance();
 
-		if (this.savedAssets && this.removedAsset) {
-			const restoredAsset: MediaAsset = {
-				...this.removedAsset,
-				url: URL.createObjectURL(this.removedAsset.file),
-			};
-
-			editor.media.setAssets({
-				assets: this.savedAssets.map((a) =>
-					a.id === this.assetId ? restoredAsset : a,
-				),
-			});
+		const mediaAsset = this.removedAsset;
+		if (mediaAsset) {
+			const assets = [...editor.media.getAssets()];
+			assets.splice(this.assetIndex, 0, mediaAsset);
+			editor.media.setAssets({ assets });
 
 			storageService
-				.saveMediaAsset({
-					projectId: this.projectId,
-					mediaAsset: restoredAsset,
-				})
+				.restoreMediaAsset({ projectId: this.projectId, mediaAsset })
 				.catch((error) => {
 					console.error("Failed to restore media item on undo:", error);
+					toast.error(`Couldn't bring back ${mediaAsset.name}`, {
+						description:
+							"The file is no longer in browser storage. Import it again to use it.",
+					});
 				});
 		}
 
