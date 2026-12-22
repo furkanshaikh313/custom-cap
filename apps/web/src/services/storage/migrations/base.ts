@@ -13,4 +13,7 @@ export abstract class StorageMigration {
 		projectId,
 		project,
 	}: StorageMigrationRunArgs): Promise<MigrationResult<ProjectRecord>>;
+
+	/** Clears what the old format left behind, once the upgrade is stored. */
+	async cleanUp(_args: StorageMigrationRunArgs): Promise<void> {}
 }

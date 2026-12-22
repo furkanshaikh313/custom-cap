@@ -349,8 +349,10 @@ Original work; not compared with Alight Motion (see Phase 5).
   other's frames. Each simultaneous clip now has its own reader (`services/video-cache/`), and renders
   take turns. The preview no longer keeps showing the last exported frame. A stored record's own `id`
   could override its key and overwrite another project.
-- Known: stored projects from older versions are not upgraded when the app starts. The migration runner
-  passes its storage settings in the wrong form (also in upstream). Not changed here.
+- Fixed after Phase 9 (older bug, also in upstream): projects from older versions were never upgraded when
+  the app starts. Each is now upgraded in memory and stored in one go, and old data is cleared only after
+  that. One that can't be upgraded is left as it was: it stays in the list and says so when opened.
+  Checked in the browser with made-up projects of versions 0, 1, 3 and 30, not with real old ones.
 - Limits: GIF has 256 colours a frame and only on or off transparency. A zip or project file stops at 4 GB.
 - Verified in the browser: all five formats, frames against the source video, transparency, scrubbing
   during an export, font import and reload, saving and inserting elements across projects, and saving and

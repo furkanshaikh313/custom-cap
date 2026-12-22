@@ -5,6 +5,7 @@ import {
 import type { StorageMigration } from "./base";
 import type { ProjectRecord } from "./transformers/types";
 import { getProjectId, isRecord } from "./transformers/utils";
+import { getProjectVersion, upgradeProject } from "./upgrade";
 
 export interface StorageMigrationResult {
 	migratedCount: number;
@@ -21,13 +22,29 @@ let hasCleanedUpMetaDb = false;
 
 const MIN_MIGRATION_DISPLAY_MS = 1000;
 
-export async function runStorageMigrations({
-	migrations,
-	onProgress,
-}: {
+interface RunOptions {
 	migrations: StorageMigration[];
 	onProgress?: (progress: MigrationProgress) => void;
-}): Promise<StorageMigrationResult> {
+}
+
+let lastRun: Promise<unknown> = Promise.resolve();
+
+/**
+ * Upgrades every stored project. Runs wait for each other, as two at once
+ * would upgrade the same project twice.
+ */
+export function runStorageMigrations(
+	options: RunOptions,
+): Promise<StorageMigrationResult> {
+	const run = lastRun.then(() => upgradeStoredProjects(options));
+	lastRun = run.catch(() => {});
+	return run;
+}
+
+async function upgradeStoredProjects({
+	migrations,
+	onProgress,
+}: RunOptions): Promise<StorageMigrationResult> {
 	// One-time cleanup: delete the old global version database
 	if (!hasCleanedUpMetaDb) {
 		try {
@@ -38,15 +55,14 @@ export async function runStorageMigrations({
 		hasCleanedUpMetaDb = true;
 	}
 
-	const projectsAdapter = new IndexedDBAdapter<ProjectRecord>(
-		"video-editor-projects",
-		"projects",
-		1,
-	);
+	const projectsAdapter = new IndexedDBAdapter<ProjectRecord>({
+		dbName: "video-editor-projects",
+		storeName: "projects",
+	});
 
 	const projects = await projectsAdapter.getAll();
 
-	const orderedMigrations = [...migrations].sort((a, b) => a.from - b.from);
+	const targetVersion = Math.max(...migrations.map(({ to }) => to));
 	let migratedCount = 0;
 	let migrationStartTime: number | null = null;
 
@@ -55,15 +71,12 @@ export async function runStorageMigrations({
 			continue;
 		}
 
-		let projectRecord = project as ProjectRecord;
-		const projectId = getProjectId({ project: projectRecord });
+		const projectId = getProjectId({ project });
 		if (!projectId) {
 			continue;
 		}
 
-		let currentVersion = getProjectVersion({ project: projectRecord });
-		const targetVersion = orderedMigrations.at(-1)?.to ?? currentVersion;
-
+		const currentVersion = getProjectVersion({ project });
 		if (currentVersion >= targetVersion) {
 			continue;
 		}
@@ -73,7 +86,7 @@ export async function runStorageMigrations({
 			migrationStartTime = Date.now();
 		}
 
-		const projectName = getProjectName({ project: projectRecord });
+		const projectName = getProjectName({ project });
 		onProgress?.({
 			isMigrating: true,
 			fromVersion: currentVersion,
@@ -81,24 +94,22 @@ export async function runStorageMigrations({
 			projectName,
 		});
 
-		for (const migration of orderedMigrations) {
-			if (migration.from !== currentVersion) {
-				continue;
-			}
-
-			const result = await migration.run({
-				projectId,
-				project: projectRecord,
-			});
-
-			if (result.skipped) {
-				break;
-			}
-
-			await projectsAdapter.set(projectId, result.project);
+		try {
+			const upgraded = await upgradeProject({ project, projectId, migrations });
+			// Stored in one go, so a failure leaves the project as it was.
+			await projectsAdapter.set({ key: projectId, value: upgraded });
 			migratedCount++;
-			currentVersion = migration.to;
-			projectRecord = result.project;
+			for (const migration of migrations) {
+				if (migration.from < currentVersion) continue;
+				migration
+					.cleanUp({ projectId, project: upgraded })
+					.catch((error) =>
+						console.warn(`Clean-up failed for project ${projectId}:`, error),
+					);
+			}
+		} catch (error) {
+			// The other projects can still be upgraded.
+			console.error(`Failed to upgrade project ${projectId}:`, error);
 		}
 	}
 
@@ -120,24 +131,6 @@ export async function runStorageMigrations({
 	});
 
 	return { migratedCount };
-}
-
-function getProjectVersion({ project }: { project: ProjectRecord }): number {
-	const versionValue = project.version;
-
-	// v2 and up - has explicit version field
-	if (typeof versionValue === "number") {
-		return versionValue;
-	}
-
-	// v1 - has scenes array
-	const scenesValue = project.scenes;
-	if (Array.isArray(scenesValue) && scenesValue.length > 0) {
-		return 1;
-	}
-
-	// v0 - no scenes
-	return 0;
 }
 
 function getProjectName({

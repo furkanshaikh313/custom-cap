@@ -18,6 +18,7 @@ import type {
 } from "./types";
 import type { SavedSoundsData, SavedSound, SoundEffect } from "@/sounds/types";
 import {
+	CURRENT_PROJECT_VERSION,
 	migrations,
 	runStorageMigrations,
 } from "@/services/storage/migrations";
@@ -25,6 +26,11 @@ import { upgradeProject } from "@/services/storage/migrations/upgrade";
 import { mapElementsDeep } from "@/groups/tree";
 import type { Bookmark, SceneTracks, TScene } from "@/timeline";
 import { roundMediaTime } from "@/wasm";
+
+/** False for a project that couldn't be upgraded. */
+function isCurrentFormat({ version }: SerializedProject): boolean {
+	return (version ?? 0) >= CURRENT_PROJECT_VERSION;
+}
 
 function normalizeBookmarks({ raw }: { raw: unknown }): Bookmark[] {
 	if (!Array.isArray(raw)) return [];
@@ -349,6 +355,13 @@ class StorageService {
 			return null;
 		}
 
+		// Editing it as it is would store a mix of the old and new formats.
+		if (!isCurrentFormat(serializedProject)) {
+			throw new Error(
+				"This project is from an older version and couldn't be upgraded. Nothing in it was changed.",
+			);
+		}
+
 		const scenes =
 			serializedProject.scenes?.map((scene) => ({
 				id: scene.id,
@@ -425,9 +438,12 @@ class StorageService {
 				duration: roundMediaTime({
 					time:
 						serializedProject.metadata.duration ??
-						getProjectDurationFromScenes({
-							scenes: (serializedProject.scenes ?? []) as unknown as TScene[],
-						}),
+						(isCurrentFormat(serializedProject)
+							? getProjectDurationFromScenes({
+									scenes: (serializedProject.scenes ??
+										[]) as unknown as TScene[],
+								})
+							: 0),
 				}),
 				createdAt: new Date(serializedProject.metadata.createdAt),
 				updatedAt: new Date(serializedProject.metadata.updatedAt),

@@ -25,20 +25,11 @@ export class V1toV2Migration extends StorageMigration {
 		project,
 	}: StorageMigrationRunArgs): Promise<MigrationResult<ProjectRecord>> {
 		const context = await loadV1ToV2Context({ projectId, project });
-		const result = transformProjectV1ToV2({ project, context });
+		return transformProjectV1ToV2({ project, context });
+	}
 
-		if (!result.skipped) {
-			try {
-				await deleteLegacyTimelineDbs({ projectId, project: result.project });
-			} catch (error) {
-				console.error(
-					`V1→V2 migration cleanup failed for project ${projectId}:`,
-					error,
-				);
-			}
-		}
-
-		return result;
+	async cleanUp(args: StorageMigrationRunArgs): Promise<void> {
+		await deleteLegacyTimelineDbs(args);
 	}
 }
 
@@ -121,20 +112,18 @@ async function loadLegacyTracksForScene({
 	const sceneDbName = `video-editor-timelines-${projectId}-${sceneId}`;
 	const projectDbName = `video-editor-timelines-${projectId}`;
 
-	const adapter = new IndexedDBAdapter<LegacyTimelineData>(
-		sceneDbName,
-		"timeline",
-		1,
-	);
+	const adapter = new IndexedDBAdapter<LegacyTimelineData>({
+		dbName: sceneDbName,
+		storeName: "timeline",
+	});
 
 	let data = await adapter.get("timeline");
 
 	if (!data && isMain) {
-		const projectAdapter = new IndexedDBAdapter<LegacyTimelineData>(
-			projectDbName,
-			"timeline",
-			1,
-		);
+		const projectAdapter = new IndexedDBAdapter<LegacyTimelineData>({
+			dbName: projectDbName,
+			storeName: "timeline",
+		});
 		data = await projectAdapter.get("timeline");
 	}
 
@@ -157,11 +146,10 @@ async function loadMediaTypesById({
 		return {};
 	}
 
-	const mediaMetadataAdapter = new IndexedDBAdapter<MediaAssetData>(
-		`video-editor-media-${projectId}`,
-		"media-metadata",
-		1,
-	);
+	const mediaMetadataAdapter = new IndexedDBAdapter<MediaAssetData>({
+		dbName: `video-editor-media-${projectId}`,
+		storeName: "media-metadata",
+	});
 
 	const mediaEntries = await Promise.all(
 		mediaIds.map(async (mediaId) => {

@@ -24,7 +24,12 @@ export class IndexedDBAdapter<T> implements StorageAdapter<T> {
 			const request = indexedDB.open(this.dbName, this.version);
 
 			request.onerror = () => reject(request.error);
-			request.onsuccess = () => resolve(request.result);
+			request.onsuccess = () => {
+				const db = request.result;
+				// An open connection would keep the database from being deleted.
+				db.onversionchange = () => db.close();
+				resolve(db);
+			};
 
 			request.onupgradeneeded = (event) => {
 				const db = (event.target as IDBOpenDBRequest).result;
