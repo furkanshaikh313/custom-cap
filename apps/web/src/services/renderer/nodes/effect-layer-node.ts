@@ -1,3 +1,4 @@
+import type { EffectCarry } from "@/effects/timing";
 import type { EffectPass } from "@/effects/types";
 import type { ParamValues } from "@/params";
 import { BaseNode } from "./base-node";
@@ -5,6 +6,7 @@ import { BaseNode } from "./base-node";
 export type EffectLayerNodeParams = {
 	effectType: string;
 	effectParams: ParamValues;
+	effectCarry?: EffectCarry;
 	timeOffset: number;
 	duration: number;
 };

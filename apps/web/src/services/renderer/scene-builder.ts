@@ -80,6 +80,7 @@ function buildTrackNodes({
 					new EffectLayerNode({
 						effectType: element.effectType,
 						effectParams: element.params,
+						effectCarry: element.carry,
 						timeOffset: element.startTime,
 						duration: element.duration,
 					}),

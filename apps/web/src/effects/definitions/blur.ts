@@ -68,6 +68,7 @@ function parseIntensity(effectParams: Record<string, unknown>): number {
 export const blurEffectDefinition: EffectDefinition = {
 	type: "blur",
 	name: "Blur",
+	group: "Blur",
 	keywords: ["blur", "soft", "defocus"],
 	params: [
 		{

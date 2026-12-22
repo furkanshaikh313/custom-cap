@@ -3,10 +3,19 @@ import { adjustEffectDefinition } from "./adjust";
 import { blurEffectDefinition } from "./blur";
 import { chromaKeyEffectDefinition } from "./chroma-key";
 import { filterEffectDefinitions } from "./filters";
+import { distortEffectDefinitions, repeatEffectDefinitions } from "./warp";
+import { moveEffectDefinitions } from "./move";
+import { streakEffectDefinitions } from "./streak";
+import { styliseEffectDefinitions } from "./stylise";
 import { colorToolEffectDefinitions } from "./color-tools";
 
 const defaultEffects = [
+	...moveEffectDefinitions,
+	...repeatEffectDefinitions,
+	...distortEffectDefinitions,
 	blurEffectDefinition,
+	...streakEffectDefinitions,
+	...styliseEffectDefinitions,
 	chromaKeyEffectDefinition,
 	adjustEffectDefinition,
 	...colorToolEffectDefinitions,

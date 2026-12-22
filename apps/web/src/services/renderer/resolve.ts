@@ -1,12 +1,13 @@
 import { mediaTimeToSeconds, roundMediaTime, TICKS_PER_SECOND } from "@/wasm";
 import { getElementLocalTime } from "@/animation";
-import { resolveEffectParamsAtTime } from "@/animation/effect-param-channel";
 import {
 	buildGaussianBlurPasses,
 	intensityToSigma,
 } from "@/effects/definitions/blur";
 import { effectsRegistry, resolveEffectPasses } from "@/effects";
-import type { Effect, EffectPass } from "@/effects/types";
+import { readEffectAt } from "@/effects/clock";
+import { applyEffectMotion, canvasSpace, layerSpace } from "@/effects/scene";
+import type { Effect, EffectPass, EffectSpace } from "@/effects/types";
 import { getSourceTimeAtClipTime } from "@/retime";
 import {
 	DEFAULT_GRAPHIC_SOURCE_SIZE,
@@ -105,30 +106,79 @@ function resolveEffectPassGroups({
 	localTime,
 	width,
 	height,
+	space,
 }: {
 	effects: Effect[] | undefined;
 	animations: VisualNodeParams["animations"];
 	localTime: number;
 	width: number;
 	height: number;
+	space: EffectSpace;
 }): EffectPass[][] {
 	return (effects ?? [])
 		.filter((effect) => effect.enabled)
 		.map((effect) => {
-			const resolvedParams = resolveEffectParamsAtTime({
-				effectId: effect.id,
-				params: effect.params,
+			const definition = effectsRegistry.get(effect.type);
+			// Already part of the layer's placement.
+			if (definition.motion) return [];
+			const { params, time, phase } = readEffectAt({
+				effect,
 				animations,
 				localTime,
 			});
-			const definition = effectsRegistry.get(effect.type);
 			return resolveEffectPasses({
 				definition,
-				effectParams: resolvedParams,
+				effectParams: params,
 				width,
 				height,
+				scene: { space, time, phase },
 			});
+		})
+		// The GPU rejects a group without passes, such as a blur of 0.
+		.filter((passes) => passes.length > 0);
+}
+
+/** Adds Shake, Spin and the other effects that move a layer to its placement. */
+function applyMoveEffects({
+	transform,
+	effects,
+	animations,
+	localTime,
+	canvas,
+	size,
+}: {
+	transform: Transform;
+	effects: Effect[] | undefined;
+	animations: VisualNodeParams["animations"];
+	localTime: number;
+	canvas: { width: number; height: number };
+	/** Layer size before its own scale. */
+	size: { width: number; height: number };
+}): Transform {
+	let moved = transform;
+	for (const effect of effects ?? []) {
+		if (!effect.enabled) continue;
+		const { motion } = effectsRegistry.get(effect.type);
+		if (!motion) continue;
+		const { params, time, phase } = readEffectAt({
+			effect,
+			animations,
+			localTime,
 		});
+		moved = applyEffectMotion({
+			transform: moved,
+			motion: motion({
+				effectParams: params,
+				scene: {
+					space: layerSpace({ canvas, transform: moved, size }),
+					time,
+					phase,
+				},
+			}),
+			height: size.height,
+		});
+	}
+	return moved;
 }
 
 function resolveVisualState({
@@ -168,28 +218,39 @@ function resolveVisualState({
 		duration: params.duration,
 		windows: params.transitions,
 	});
-	const transformAt = (time: number) =>
-		resolveVisualTransform({
-			params,
-			// Outside the clip there is nothing to blur into.
-			time: Math.max(range.start, Math.min(range.end - 1, time)),
-			context,
+	const { width: canvasWidth, height: canvasHeight } = context.renderer;
+	const canvas = { width: canvasWidth, height: canvasHeight };
+	const containScale = Math.min(
+		canvasWidth / sourceWidth,
+		canvasHeight / sourceHeight,
+	);
+	const size = {
+		width: sourceWidth * containScale,
+		height: sourceHeight * containScale,
+	};
+	const transformAt = (requestedTime: number) => {
+		// Outside the clip there is nothing to blur into.
+		const time = Math.max(range.start, Math.min(range.end - 1, requestedTime));
+		return applyMoveEffects({
+			transform: resolveVisualTransform({ params, time, context }),
+			effects: params.effects,
+			animations: params.animations,
+			localTime: getElementLocalTime({
+				timelineTime: time,
+				elementStartTime: params.timeOffset,
+				elementDuration: params.duration,
+			}),
+			canvas,
+			size,
 		});
+	};
 	const transform = transformAt(context.time);
 	const opacity = baseOpacity * (modulation?.opacity ?? 1);
 	if (opacity <= 0) {
 		return null;
 	}
-	const containScale = Math.min(
-		context.renderer.width / sourceWidth,
-		context.renderer.height / sourceHeight,
-	);
-	const effectWidth = Math.round(
-		Math.abs(sourceWidth * containScale * transform.scaleX),
-	);
-	const effectHeight = Math.round(
-		Math.abs(sourceHeight * containScale * transform.scaleY),
-	);
+	const effectWidth = Math.round(Math.abs(size.width * transform.scaleX));
+	const effectHeight = Math.round(Math.abs(size.height * transform.scaleY));
 
 	const effectPasses = resolveEffectPassGroups({
 		effects: params.effects,
@@ -197,6 +258,7 @@ function resolveVisualState({
 		localTime,
 		width: effectWidth,
 		height: effectHeight,
+		space: layerSpace({ canvas, transform, size }),
 	});
 	if (modulation && modulation.effectPasses.length > 0) {
 		effectPasses.push(modulation.effectPasses);
@@ -210,10 +272,7 @@ function resolveVisualState({
 		motion: sampleMotion({
 			poseAt: (offset) => transformAt(context.time + offset),
 			shutter: getShutterTicks({ motionBlur: params.motionBlur, context }),
-			size: {
-				width: sourceWidth * containScale,
-				height: sourceHeight * containScale,
-			},
+			size,
 		}),
 	};
 }
@@ -441,33 +500,43 @@ function resolveTextNode({
 	});
 	const background = buildTextBackgroundFromElement({ element: node.params });
 	const { startTime, duration } = node.params;
-	const transformAt = (time: number) => {
-		const clamped = Math.max(startTime, Math.min(startTime + duration - 1, time));
-		return (
-			node.params.worldTransformAt?.(clamped) ??
-			resolveTransformAtTime({
-				baseTransform: node.params.transform,
-				animations: node.params.animations,
-				localTime: clamped - startTime,
-			})
-		);
-	};
 	const measuredText = measureTextElement({
 		element: node.params,
 		canvasHeight: node.params.canvasHeight,
 		localTime,
 		ctx: getTextMeasurementContext(),
 	});
+	const { width: canvasWidth, height: canvasHeight } = context.renderer;
+	const canvas = { width: canvasWidth, height: canvasHeight };
+	const { visualRect } = measuredText;
+	const transformAt = (time: number) => {
+		const clamped = Math.max(startTime, Math.min(startTime + duration - 1, time));
+		return applyMoveEffects({
+			transform:
+				node.params.worldTransformAt?.(clamped) ??
+				resolveTransformAtTime({
+					baseTransform: node.params.transform,
+					animations: node.params.animations,
+					localTime: clamped - startTime,
+				}),
+			effects: node.params.effects,
+			animations: node.params.animations,
+			localTime: clamped - startTime,
+			canvas,
+			size: visualRect,
+		});
+	};
+	const transform = transformAt(context.time);
 
 	return {
-		transform: transformAt(context.time),
+		transform,
 		motion: sampleMotion({
 			poseAt: (offset) => transformAt(context.time + offset),
 			shutter: getShutterTicks({
 				motionBlur: node.params.motionBlur,
 				context,
 			}),
-			size: measuredText.visualRect,
+			size: visualRect,
 		}),
 		opacity: resolveOpacityAtTime({
 			baseOpacity: node.params.opacity,
@@ -495,6 +564,15 @@ function resolveTextNode({
 			localTime,
 			width: context.renderer.width,
 			height: context.renderer.height,
+			space: layerSpace({
+				canvas,
+				transform,
+				size: visualRect,
+				offset: {
+					x: visualRect.left + visualRect.width / 2,
+					y: visualRect.top + visualRect.height / 2,
+				},
+			}),
 		}),
 		measuredText,
 	};
@@ -588,11 +666,26 @@ function resolveEffectLayerNode({
 	}
 
 	const definition = effectsRegistry.get(node.params.effectType);
+	const { width, height } = context.renderer;
+	const {
+		params: effectParams,
+		time: effectTime,
+		phase,
+	} = readEffectAt({
+		effect: {
+			id: "",
+			params: node.params.effectParams,
+			carry: node.params.effectCarry,
+		},
+		animations: undefined,
+		localTime: Math.max(0, time - node.params.timeOffset),
+	});
 	const passes = resolveEffectPasses({
 		definition,
-		effectParams: node.params.effectParams,
-		width: context.renderer.width,
-		height: context.renderer.height,
+		effectParams,
+		width,
+		height,
+		scene: { space: canvasSpace({ width, height }), time: effectTime, phase },
 	});
 	if (passes.length === 0) {
 		return null;

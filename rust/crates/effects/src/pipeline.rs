@@ -18,6 +18,19 @@ const DEFAULT_PARAM_VEC4S: usize = 4;
 /// Uniform buffers are limited to 64 KiB in WebGPU; 8 header floats come first.
 const MAX_UNIFORM_FLOATS: usize = 65536 / 4;
 
+/// Uniforms shared by the warp, streak and stylise shaders: which effect to run, where
+/// the layer is, and eight numbers whose meaning depends on the mode.
+const LAYER_EFFECT_LAYOUT: UniformLayout = UniformLayout::Packed(&[
+    ("u_mode", 1),
+    ("u_edge", 1),
+    ("u_center", 2),
+    ("u_size", 2),
+    ("u_rotation", 1),
+    ("u_samples", 1),
+    ("u_a", 4),
+    ("u_b", 4),
+]);
+
 /// How a shader's named uniforms map onto the shared uniform buffer.
 enum UniformLayout {
     /// Legacy layout used by the gaussian blur: `u_sigma`, `u_step`, `u_direction`.
@@ -183,6 +196,30 @@ const SHADERS: &[ShaderSpec] = &[
         param_vec4s: DEFAULT_PARAM_VEC4S,
         layout: UniformLayout::Packed(&[("u_amount", 1), ("u_seed", 1)]),
     },
+    ShaderSpec {
+        id: "warp",
+        source: include_str!("shaders/warp.wgsl"),
+        param_vec4s: DEFAULT_PARAM_VEC4S,
+        layout: LAYER_EFFECT_LAYOUT,
+    },
+    ShaderSpec {
+        id: "streak",
+        source: include_str!("shaders/streak.wgsl"),
+        param_vec4s: DEFAULT_PARAM_VEC4S,
+        layout: LAYER_EFFECT_LAYOUT,
+    },
+    ShaderSpec {
+        id: "stylise",
+        source: include_str!("shaders/stylise.wgsl"),
+        param_vec4s: DEFAULT_PARAM_VEC4S,
+        layout: LAYER_EFFECT_LAYOUT,
+    },
+    ShaderSpec {
+        id: "glow",
+        source: include_str!("shaders/glow.wgsl"),
+        param_vec4s: DEFAULT_PARAM_VEC4S,
+        layout: UniformLayout::Packed(&[("u_strength", 1)]),
+    },
 ];
 
 pub struct ApplyEffectsOptions<'a> {
@@ -255,6 +292,8 @@ impl EffectPipeline {
                     bind_group_layouts: &[
                         Some(context.texture_sampler_bind_group_layout()),
                         Some(&uniform_bind_group_layout),
+                        // The picture before the first pass, for shaders that add to it.
+                        Some(context.texture_sampler_bind_group_layout()),
                     ],
                     immediate_size: 0,
                 });
@@ -356,30 +395,14 @@ impl EffectPipeline {
         }: ApplyEffectsOptions<'_>,
     ) -> Result<wgpu::Texture, EffectsError> {
         let mut current_texture: Option<wgpu::Texture> = None;
+        let original_bind_group = create_texture_bind_group(context, source);
 
         for pass in passes {
             let input_texture = current_texture.as_ref().unwrap_or(source);
             let output_texture =
                 context.create_render_texture(width, height, "effects-pass-output");
-            let input_view = input_texture.create_view(&wgpu::TextureViewDescriptor::default());
             let output_view = output_texture.create_view(&wgpu::TextureViewDescriptor::default());
-            let texture_bind_group =
-                context
-                    .device()
-                    .create_bind_group(&wgpu::BindGroupDescriptor {
-                        label: Some("effects-texture-bind-group"),
-                        layout: context.texture_sampler_bind_group_layout(),
-                        entries: &[
-                            wgpu::BindGroupEntry {
-                                binding: 0,
-                                resource: wgpu::BindingResource::TextureView(&input_view),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 1,
-                                resource: wgpu::BindingResource::Sampler(context.linear_sampler()),
-                            },
-                        ],
-                    });
+            let texture_bind_group = create_texture_bind_group(context, input_texture);
             let uniform_buffer =
                 context
                     .device()
@@ -426,6 +449,7 @@ impl EffectPipeline {
                 render_pass.set_vertex_buffer(0, context.fullscreen_quad().slice(..));
                 render_pass.set_bind_group(0, &texture_bind_group, &[]);
                 render_pass.set_bind_group(1, &uniform_bind_group, &[]);
+                render_pass.set_bind_group(2, &original_bind_group, &[]);
                 render_pass.draw(0..6, 0..1);
             }
 
@@ -434,6 +458,26 @@ impl EffectPipeline {
 
         current_texture.ok_or(EffectsError::MissingEffectPasses)
     }
+}
+
+fn create_texture_bind_group(context: &GpuContext, texture: &wgpu::Texture) -> wgpu::BindGroup {
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    context
+        .device()
+        .create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("effects-texture-bind-group"),
+            layout: context.texture_sampler_bind_group_layout(),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(context.linear_sampler()),
+                },
+            ],
+        })
 }
 
 fn pack_effect_uniforms(

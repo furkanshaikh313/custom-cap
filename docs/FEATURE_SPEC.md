@@ -252,3 +252,28 @@ app itself could not be opened, so nothing here has been compared with it.
   blur on shapes, text, masked and keyed layers; a 4 s export matching the preview without the null.
   Not checked in the browser: motion blur during a transition, or on a video clip.
 - The GPU engine changed: rebuild and copy the WASM package (see the build note above).
+
+### 2026-12-22: Phase 6, motion and distortion effects
+27 original effects in the Effects panel, grouped. Not compared with Alight Motion (see Phase 5).
+- **Move**: Shake, Wiggle, Swing, Spin, Pulse. **Repeat**: Tile, Grid, Mirror, Kaleidoscope, Radial
+  copies, Stepped copies. **Distort**: Wave, Ripple, Twirl, Bulge, Pinch. **Blur**: Directional, Spin,
+  Zoom. **Stylise**: Glow, RGB split, Pixelate, Halftone, Posterize, Edges, Grain, Scan lines.
+- Use them on a clip (every setting can be keyframed) or on their own track, where they affect
+  everything below (settings there cannot be keyframed yet).
+- On a clip, Move effects change the layer's placement (`motion` in the definition), so masks move along
+  and motion blur sees them. They run before the clip's other effects whatever the list order. Layers
+  linked to a shaking layer do not shake with it.
+- The rest are four shaders with modes: `warp`, `streak`, `stylise`, `glow`. They get the layer's place
+  and size, so a twirl centres on the layer. If the picture fills the frame its edges are mirrored
+  instead of showing black. Lengths are in pixels of a 1080p frame.
+- "Speed" is added up over time (`effects/timing.ts`), so keyframing it never makes an effect jump.
+  Splitting a clip stores how far each effect had got (`carry`), so the second half carries on.
+- Every shader can now read the picture from before the effect's first pass (bind group 2).
+- Thumbnails of moving effects play on hover.
+- Fixed on the way: Blur drew dark fringes round transparent layers, and a Blur of 0 on a clip gave the
+  GPU an empty list of passes.
+- Verified in the browser: every effect on a transparent layer, a set of them on a video clip, splits,
+  keyframed speed, a mask with Shake, effects on their own track, and an export matching the preview.
+- Known: a video can show a neighbouring frame at the same time depending on where the playhead came from.
+  Seen without any effects; not investigated.
+- The GPU engine changed: rebuild and copy the WASM package (see the build note above).

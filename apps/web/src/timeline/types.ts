@@ -1,6 +1,7 @@
 import type { LayerLink } from "@/linking/links";
 import type { SpeedCurve } from "@/retime/curve";
 import type { ElementAnimations } from "@/animation/types";
+import type { EffectCarry } from "@/effects/timing";
 import type { Effect } from "@/effects/types";
 import type { Mask } from "@/masks/types";
 import type { ParamValues } from "@/params";
@@ -201,6 +202,8 @@ export interface GraphicElement extends BaseTimelineElement {
 export interface EffectElement extends BaseTimelineElement {
 	type: "effect";
 	effectType: string;
+	/** Set on the second half of a split effect. */
+	carry?: EffectCarry;
 }
 
 export type ElementUpdatePatch = { params?: Partial<ParamValues> };

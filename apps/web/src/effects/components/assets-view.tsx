@@ -75,23 +75,61 @@ function EffectsGrid({ effects }: { effects: EffectDefinition[] }) {
 	);
 }
 
-function EffectPreviewCanvas({ effectType }: { effectType: string }) {
+function EffectPreviewCanvas({
+	effectType,
+	isAnimated,
+}: {
+	effectType: string;
+	isAnimated: boolean;
+}) {
 	const canvasRef = useRef<HTMLCanvasElement>(null);
 
 	useEffect(() => {
-		const render = () => {
+		const render = (time?: number) => {
 			if (canvasRef.current) {
 				effectPreviewService.renderPreview({
 					effectType,
 					params: {},
 					targetCanvas: canvasRef.current,
+					time,
 				});
 			}
 		};
 
 		render();
-		return effectPreviewService.onPreviewImageReady({ callback: render });
-	}, [effectType]);
+		const stopListening = effectPreviewService.onPreviewImageReady({
+			callback: () => render(),
+		});
+		const canvas = canvasRef.current;
+		if (!isAnimated || !canvas) return stopListening;
+
+		let frame = 0;
+		const stop = () => {
+			cancelAnimationFrame(frame);
+			frame = 0;
+		};
+		const play = () => {
+			stop();
+			const startedAt = performance.now();
+			const next = (now: number) => {
+				render(Math.max(0, now - startedAt) / 1000);
+				frame = requestAnimationFrame(next);
+			};
+			frame = requestAnimationFrame(next);
+		};
+		const rest = () => {
+			stop();
+			render();
+		};
+		canvas.addEventListener("pointerenter", play);
+		canvas.addEventListener("pointerleave", rest);
+		return () => {
+			stop();
+			stopListening();
+			canvas.removeEventListener("pointerenter", play);
+			canvas.removeEventListener("pointerleave", rest);
+		};
+	}, [effectType, isAnimated]);
 
 	return <canvas ref={canvasRef} className="size-full" />;
 }
@@ -112,7 +150,12 @@ function EffectItem({ effect }: { effect: EffectDefinition }) {
 		});
 	}, [editor, effect.type]);
 
-	const preview = <EffectPreviewCanvas effectType={effect.type} />;
+	const preview = (
+		<EffectPreviewCanvas
+			effectType={effect.type}
+			isAnimated={effect.isAnimated ?? false}
+		/>
+	);
 
 	return (
 		<DraggableItem

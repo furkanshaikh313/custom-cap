@@ -1,10 +1,13 @@
 import { createCanvasSurface } from "./canvas-utils";
 import { effectsRegistry, resolveEffectPasses } from "@/effects";
+import { canvasSpace } from "@/effects/scene";
 import { buildDefaultParamValues } from "@/params/registry";
 import type { ParamValues } from "@/params";
 import { gpuRenderer } from "./gpu-renderer";
 
 const PREVIEW_SIZE = 160;
+/** Thumbnails are small, so lengths are drawn as if for a frame this many times larger. */
+const PREVIEW_LENGTH_SCALE = 3;
 const PREVIEW_IMAGE_PATH = "/effects/preview.jpg";
 
 class EffectPreviewService {
@@ -28,11 +31,14 @@ class EffectPreviewService {
 		params,
 		targetCanvas,
 		uniformDimensions,
+		time = 0.4,
 	}: {
 		effectType: string;
 		params: ParamValues;
 		targetCanvas: HTMLCanvasElement;
 		uniformDimensions?: { width: number; height: number };
+		/** Seconds into the effect. */
+		time?: number;
 	}): void {
 		const size = PREVIEW_SIZE;
 		const targetCtx = targetCanvas.getContext(
@@ -58,11 +64,18 @@ class EffectPreviewService {
 					? params
 					: buildDefaultParamValues(definition.params);
 
+			const space = canvasSpace({ width: size, height: size });
+			const speed = resolvedParams.speed;
 			const passes = resolveEffectPasses({
 				definition,
 				effectParams: resolvedParams,
 				width: uniformDimensions?.width ?? size,
 				height: uniformDimensions?.height ?? size,
+				scene: {
+					space: { ...space, unit: space.unit * PREVIEW_LENGTH_SCALE },
+					time,
+					phase: typeof speed === "number" ? speed * time : time,
+				},
 			});
 			const result = this.applyGpuEffect({
 				source,

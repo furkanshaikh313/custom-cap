@@ -26,9 +26,11 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4f {
         let position = f32(index) * step_size;
         let weight = exp(-(position * position) / (2.0 * sigma * sigma));
         let sample_uv = input.tex_coord + (texel_size * uniforms.direction * position);
-        color = color + textureSample(input_texture, input_sampler, sample_uv) * weight;
+        let texel = textureSample(input_texture, input_sampler, sample_uv);
+        // Weight by alpha so transparent areas don't darken the edges.
+        color = color + vec4f(texel.rgb * texel.a, texel.a) * weight;
         total_weight = total_weight + weight;
     }
 
-    return color / total_weight;
+    return vec4f(color.rgb / max(color.a, 0.00001), color.a / total_weight);
 }

@@ -8,6 +8,7 @@ import { generateUUID } from "@/utils/id";
 import { EditorCore } from "@/core";
 import { isRetimableElement } from "@/timeline";
 import { splitAnimationsAtTime } from "@/animation";
+import { carryEffects } from "@/effects/clock";
 import { renameLinkIds } from "@/linking/links";
 import { mapSceneElements } from "@/linking/resolve";
 import { getSourceSpanAtClipTime, splitRetimeAtClipTime } from "@/retime";
@@ -162,6 +163,7 @@ export class SplitElementsCommand extends Command {
 							duration: rightVisibleDuration,
 							trimStart: rightTrimStart,
 							...("transitionIn" in element ? { transitionIn: undefined } : {}),
+							...carryEffects({ element, splitTime: relativeTime }),
 							name: `${element.name} (right)`,
 							animations: rightAnimations,
 							...(retimeRef !== undefined ? { retime: splitRetime.right } : {}),
@@ -190,6 +192,7 @@ export class SplitElementsCommand extends Command {
 							duration: rightVisibleDuration,
 							trimStart: rightTrimStart,
 							...("transitionIn" in element ? { transitionIn: undefined } : {}),
+							...carryEffects({ element, splitTime: relativeTime }),
 							name: `${element.name} (right)`,
 							animations: rightAnimations,
 							...(retimeRef !== undefined ? { retime: splitRetime.right } : {}),

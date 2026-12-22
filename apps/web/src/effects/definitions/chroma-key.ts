@@ -8,6 +8,7 @@ export const chromaKeyEffectDefinition: EffectDefinition = {
 	name: "Chroma key",
 	category: "effect",
 	panel: "chroma-key",
+	group: "Keying",
 	keywords: ["chroma", "key", "green screen", "blue screen", "remove background"],
 	params: [
 				// Like CapCut, no colour is keyed until one is picked from the video.
