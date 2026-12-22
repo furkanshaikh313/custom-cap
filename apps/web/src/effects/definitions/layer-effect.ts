@@ -55,7 +55,7 @@ export const choice = (
 	options: options.map(([value, optionLabel]) => ({ value, label: optionLabel })),
 });
 
-/** One pass of the warp, streak or stylise shader. */
+/** One pass of a shader that shares the layer effect uniforms. */
 export function layerPass({
 	shader,
 	mode,
@@ -64,7 +64,7 @@ export function layerPass({
 	b = [0, 0, 0, 0],
 	samples = 1,
 }: {
-	shader: "warp" | "streak" | "stylise";
+	shader: "warp" | "streak" | "stylise" | "spread" | "layer-style";
 	mode: number;
 	space: EffectSpace;
 	a: Four;

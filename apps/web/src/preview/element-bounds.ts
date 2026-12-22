@@ -1,7 +1,11 @@
 import type { SceneTracks, TimelineElement } from "@/timeline";
 import type { MediaAsset } from "@/media/types";
 import { STICKER_INTRINSIC_SIZE_FALLBACK } from "@/stickers/intrinsic-size";
-import { DEFAULT_GRAPHIC_SOURCE_SIZE } from "@/graphics";
+import {
+	getGraphicSize,
+	getGraphicUnitScale,
+	resolveGraphicElementParamsAtTime,
+} from "@/graphics";
 import { measureTextElement } from "@/text/measure-element";
 import { getElementLocalTime } from "@/animation";
 import { indexElements, worldTransformAt } from "@/linking/resolve";
@@ -27,12 +31,15 @@ function getVisualElementBounds({
 	canvasHeight,
 	sourceWidth,
 	sourceHeight,
+	sourceScale,
 	transform,
 }: {
 	canvasWidth: number;
 	canvasHeight: number;
 	sourceWidth: number;
 	sourceHeight: number;
+	/** Canvas pixels per source pixel. Fits the source to the canvas by default. */
+	sourceScale?: number;
 	transform: {
 		scaleX: number;
 		scaleY: number;
@@ -40,10 +47,9 @@ function getVisualElementBounds({
 		rotate: number;
 	};
 }): ElementBounds {
-	const containScale = Math.min(
-		canvasWidth / sourceWidth,
-		canvasHeight / sourceHeight,
-	);
+	const containScale =
+		sourceScale ??
+		Math.min(canvasWidth / sourceWidth, canvasHeight / sourceHeight);
 	const scaledWidth = sourceWidth * containScale * transform.scaleX;
 	const scaledHeight = sourceHeight * containScale * transform.scaleY;
 	const cx = canvasWidth / 2 + transform.position.x;
@@ -146,11 +152,16 @@ function getElementBounds({
 	}
 
 	if (element.type === "graphic") {
+		const size = getGraphicSize({
+			definitionId: element.definitionId,
+			params: resolveGraphicElementParamsAtTime({ element, localTime }),
+		});
 		return getVisualElementBounds({
 			canvasWidth,
 			canvasHeight,
-			sourceWidth: DEFAULT_GRAPHIC_SOURCE_SIZE,
-			sourceHeight: DEFAULT_GRAPHIC_SOURCE_SIZE,
+			sourceWidth: size.width,
+			sourceHeight: size.height,
+			sourceScale: getGraphicUnitScale(canvasSize),
 			transform,
 		});
 	}

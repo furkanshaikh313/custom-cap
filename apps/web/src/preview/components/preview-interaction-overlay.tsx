@@ -8,8 +8,26 @@ import { SnapGuides } from "./snap-guides";
 import { TextEditOverlay } from "./text-edit-overlay";
 import { usePropertiesStore } from "@/components/editor/panels/properties/stores/properties-store";
 import { useEditor } from "@/editor/use-editor";
+import { PenDrawOverlay } from "@/pen/draw-overlay";
+import { PenEditOverlay } from "@/pen/edit-overlay";
+import { usePenStore } from "@/pen/pen-store";
 
 export function PreviewInteractionOverlay() {
+	const penMode = usePenStore((state) => state.mode);
+	if (penMode?.kind === "draw") return <PenDrawOverlay />;
+	if (penMode?.kind === "edit") {
+		return (
+			<PenEditOverlay
+				key={penMode.elementId}
+				trackId={penMode.trackId}
+				elementId={penMode.elementId}
+			/>
+		);
+	}
+	return <SelectionOverlay />;
+}
+
+function SelectionOverlay() {
 	const [snapLines, setSnapLines] = useState<SnapLine[]>([]);
 	const editor = useEditor();
 	const viewport = usePreviewViewport();

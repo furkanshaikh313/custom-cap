@@ -18,6 +18,7 @@ import { getElementKeyframes } from "@/animation";
 import {
 	canElementHaveAudio,
 	canElementBeHidden,
+	isVisualElement,
 	hasElementEffects,
 	hasMediaId,
 	timelineTimeToPixels,
@@ -67,6 +68,7 @@ import {
 	ScissorIcon,
 	Delete02Icon,
 	Copy01Icon,
+	PaintBrush01Icon,
 	ViewIcon,
 	ViewOffSlashIcon,
 	VolumeHighIcon,
@@ -472,6 +474,7 @@ export function TimelineElement({
 						Split
 					</ActionMenuItem>
 					<CopyMenuItem />
+					{isVisualElement(element) && <StyleMenuItems />}
 					{selectedElements.length === 1 && (
 						<ActionMenuItem
 							action="duplicate-selected"
@@ -1343,6 +1346,28 @@ function KeyframeContextMenuItems() {
 			>
 				Delete
 			</ActionMenuItem>
+		</>
+	);
+}
+
+function StyleMenuItems() {
+	const hasStyle = useEditor((e) => e.clipboard.hasStyle());
+	return (
+		<>
+			<ActionMenuItem
+				action="copy-style"
+				icon={<HugeiconsIcon icon={PaintBrush01Icon} />}
+			>
+				Copy style
+			</ActionMenuItem>
+			{hasStyle && (
+				<ActionMenuItem
+					action="paste-style"
+					icon={<HugeiconsIcon icon={PaintBrush01Icon} />}
+				>
+					Paste style
+				</ActionMenuItem>
+			)}
 		</>
 	);
 }

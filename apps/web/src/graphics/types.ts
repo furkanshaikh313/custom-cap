@@ -14,6 +14,8 @@ export interface GraphicDefinition {
 	name: string;
 	keywords: string[];
 	params: ParamDefinition[];
+	/** Size in shape units, for shapes that don't fill the standard square. */
+	getSize?(context: { params: ParamValues }): { width: number; height: number };
 	render(context: GraphicRenderContext): void;
 }
 

@@ -25,7 +25,7 @@ import type {
 	TextureCanvasDrawFn,
 	TextureUploadDescriptor,
 } from "./types";
-import { DEFAULT_GRAPHIC_SOURCE_SIZE } from "@/graphics";
+import { getGraphicUnitScale } from "@/graphics";
 import { canvasQuadForPose } from "@/motion-blur/sample";
 import type { Transform } from "@/rendering";
 
@@ -228,20 +228,25 @@ async function collectVisualSourceNode({
 
 	const source =
 		node instanceof GraphicNode
-			? node.getSource({ resolvedParams: node.resolved.resolvedParams })
+			? node.getSource({
+					resolvedParams: node.resolved.resolvedParams,
+					pixelsPerUnit:
+						getGraphicUnitScale(renderer) *
+						Math.max(
+							Math.abs(node.resolved.transform.scaleX),
+							Math.abs(node.resolved.transform.scaleY),
+						),
+				})
 			: node.resolved.source;
 	if (!source) {
 		return;
 	}
 
-	const sourceWidth =
-		node instanceof GraphicNode
-			? DEFAULT_GRAPHIC_SOURCE_SIZE
-			: (node.resolved as ResolvedVisualSourceNodeState).sourceWidth;
-	const sourceHeight =
-		node instanceof GraphicNode
-			? DEFAULT_GRAPHIC_SOURCE_SIZE
-			: (node.resolved as ResolvedVisualSourceNodeState).sourceHeight;
+	const { sourceWidth, sourceHeight } =
+		node instanceof GraphicNode && source instanceof OffscreenCanvas
+			? { sourceWidth: source.width, sourceHeight: source.height }
+			: (node.resolved as ResolvedVisualSourceNodeState);
+	const { size } = node.resolved;
 
 	const textureId = `${path}:source`;
 	textures.set(textureId, {
@@ -255,8 +260,7 @@ async function collectVisualSourceNode({
 	const transform = computeVisualTransform({
 		renderer,
 		pose: node.resolved.transform,
-		sourceWidth,
-		sourceHeight,
+		size,
 	});
 	const canvasMotionBlur = buildCanvasMotionBlur({
 		renderer,
@@ -279,6 +283,7 @@ async function collectVisualSourceNode({
 		blendMode: node.params.blendMode ?? "normal",
 		effectPassGroups: node.resolved.effectPasses,
 		mask,
+		afterMaskPassGroups: node.resolved.afterMaskPasses,
 		motionBlur:
 			mask || usesChromaKey({ passes: node.resolved.effectPasses })
 				? canvasMotionBlur
@@ -289,8 +294,7 @@ async function collectVisualSourceNode({
 								computeVisualTransform({
 									renderer,
 									pose,
-									sourceWidth,
-									sourceHeight,
+									size,
 								}),
 							),
 						}
@@ -383,20 +387,15 @@ function usesChromaKey({ passes }: { passes: EffectPass[][] }): boolean {
 function computeVisualTransform({
 	renderer,
 	pose,
-	sourceWidth,
-	sourceHeight,
+	size,
 }: {
 	renderer: CanvasRenderer;
 	pose: Transform;
-	sourceWidth: number;
-	sourceHeight: number;
+	/** Layer size before its own scale. */
+	size: { width: number; height: number };
 }): QuadTransformDescriptor {
-	const containScale = Math.min(
-		renderer.width / sourceWidth,
-		renderer.height / sourceHeight,
-	);
-	const scaledWidth = sourceWidth * containScale * pose.scaleX;
-	const scaledHeight = sourceHeight * containScale * pose.scaleY;
+	const scaledWidth = size.width * pose.scaleX;
+	const scaledHeight = size.height * pose.scaleY;
 	const absWidth = Math.abs(scaledWidth);
 	const absHeight = Math.abs(scaledHeight);
 

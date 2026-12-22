@@ -18,6 +18,8 @@ export type FrameItemDescriptor =
 			opacity: number;
 			blendMode: BlendMode;
 			effectPassGroups: EffectPass[][];
+			/** Effects that follow the masked shape, such as a border. */
+			afterMaskPassGroups?: EffectPass[][];
 			mask: LayerMaskDescriptor | null;
 			motionBlur?: MotionBlurDescriptor;
 	  }

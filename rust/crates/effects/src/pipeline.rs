@@ -18,7 +18,7 @@ const DEFAULT_PARAM_VEC4S: usize = 4;
 /// Uniform buffers are limited to 64 KiB in WebGPU; 8 header floats come first.
 const MAX_UNIFORM_FLOATS: usize = 65536 / 4;
 
-/// Uniforms shared by the warp, streak and stylise shaders: which effect to run, where
+/// Uniforms shared by the shaders that work on a placed layer: which effect to run, where
 /// the layer is, and eight numbers whose meaning depends on the mode.
 const LAYER_EFFECT_LAYOUT: UniformLayout = UniformLayout::Packed(&[
     ("u_mode", 1),
@@ -211,6 +211,18 @@ const SHADERS: &[ShaderSpec] = &[
     ShaderSpec {
         id: "stylise",
         source: include_str!("shaders/stylise.wgsl"),
+        param_vec4s: DEFAULT_PARAM_VEC4S,
+        layout: LAYER_EFFECT_LAYOUT,
+    },
+    ShaderSpec {
+        id: "spread",
+        source: include_str!("shaders/spread.wgsl"),
+        param_vec4s: DEFAULT_PARAM_VEC4S,
+        layout: LAYER_EFFECT_LAYOUT,
+    },
+    ShaderSpec {
+        id: "layer-style",
+        source: include_str!("shaders/layer_style.wgsl"),
         param_vec4s: DEFAULT_PARAM_VEC4S,
         layout: LAYER_EFFECT_LAYOUT,
     },

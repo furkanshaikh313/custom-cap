@@ -10,7 +10,8 @@ import { applyEffectMotion, canvasSpace, layerSpace } from "@/effects/scene";
 import type { Effect, EffectPass, EffectSpace } from "@/effects/types";
 import { getSourceTimeAtClipTime } from "@/retime";
 import {
-	DEFAULT_GRAPHIC_SOURCE_SIZE,
+	getGraphicSize,
+	getGraphicUnitScale,
 	resolveGraphicElementParamsAtTime,
 } from "@/graphics";
 import {
@@ -186,11 +187,14 @@ function resolveVisualState({
 	context,
 	sourceWidth,
 	sourceHeight,
+	sourceScale,
 }: {
 	params: VisualNodeParams;
 	context: ResolveContext;
 	sourceWidth: number;
 	sourceHeight: number;
+	/** Canvas pixels per source pixel. Fits the source to the canvas by default. */
+	sourceScale?: number;
 }): ResolvedVisualNodeState | null {
 	const clipTime = getActiveClipTime({ params, time: context.time });
 	if (clipTime === null) {
@@ -220,10 +224,9 @@ function resolveVisualState({
 	});
 	const { width: canvasWidth, height: canvasHeight } = context.renderer;
 	const canvas = { width: canvasWidth, height: canvasHeight };
-	const containScale = Math.min(
-		canvasWidth / sourceWidth,
-		canvasHeight / sourceHeight,
-	);
+	const containScale =
+		sourceScale ??
+		Math.min(canvasWidth / sourceWidth, canvasHeight / sourceHeight);
 	const size = {
 		width: sourceWidth * containScale,
 		height: sourceHeight * containScale,
@@ -252,23 +255,41 @@ function resolveVisualState({
 	const effectWidth = Math.round(Math.abs(size.width * transform.scaleX));
 	const effectHeight = Math.round(Math.abs(size.height * transform.scaleY));
 
-	const effectPasses = resolveEffectPassGroups({
-		effects: params.effects,
-		animations: params.animations,
-		localTime,
-		width: effectWidth,
-		height: effectHeight,
-		space: layerSpace({ canvas, transform, size }),
-	});
+	const isAfterMask = (effect: Effect) =>
+		effectsRegistry.get(effect.type).afterMask === true;
+	const passesFor = (effects: Effect[] | undefined) =>
+		resolveEffectPassGroups({
+			effects,
+			animations: params.animations,
+			localTime,
+			width: effectWidth,
+			height: effectHeight,
+			space: layerSpace({ canvas, transform, size }),
+		});
+	// Without a mask every effect keeps its place in the list.
+	const isMasked = (params.masks?.length ?? 0) > 0;
+	const effectPasses = passesFor(
+		isMasked
+			? params.effects?.filter((effect) => !isAfterMask(effect))
+			: params.effects,
+	);
+	const afterMaskPasses = isMasked
+		? passesFor(params.effects?.filter(isAfterMask))
+		: [];
 	if (modulation && modulation.effectPasses.length > 0) {
-		effectPasses.push(modulation.effectPasses);
+		// Last, so a wipe hides the border too.
+		(afterMaskPasses.length > 0 ? afterMaskPasses : effectPasses).push(
+			modulation.effectPasses,
+		);
 	}
 
 	return {
 		localTime,
 		transform,
+		size,
 		opacity,
 		effectPasses,
+		afterMaskPasses,
 		motion: sampleMotion({
 			poseAt: (offset) => transformAt(context.time + offset),
 			shutter: getShutterTicks({ motionBlur: params.motionBlur, context }),
@@ -460,23 +481,30 @@ function resolveGraphicNode({
 	node: GraphicNode;
 	context: ResolveContext;
 }): ResolvedGraphicNodeState | null {
+	const clipTime = getActiveClipTime({ params: node.params, time: context.time });
+	if (clipTime === null) {
+		return null;
+	}
+	const resolvedParams = resolveGraphicElementParamsAtTime({
+		element: node.params,
+		localTime: clipTime,
+	});
+	const size = getGraphicSize({
+		definitionId: node.params.definitionId,
+		params: resolvedParams,
+	});
 	const visualState = resolveVisualState({
 		params: node.params,
 		context,
-		sourceWidth: DEFAULT_GRAPHIC_SOURCE_SIZE,
-		sourceHeight: DEFAULT_GRAPHIC_SOURCE_SIZE,
+		sourceWidth: size.width,
+		sourceHeight: size.height,
+		sourceScale: getGraphicUnitScale(context.renderer),
 	});
 	if (!visualState) {
 		return null;
 	}
 
-	return {
-		...visualState,
-		resolvedParams: resolveGraphicElementParamsAtTime({
-			element: node.params,
-			localTime: visualState.localTime,
-		}),
-	};
+	return { ...visualState, resolvedParams };
 }
 
 function resolveTextNode({

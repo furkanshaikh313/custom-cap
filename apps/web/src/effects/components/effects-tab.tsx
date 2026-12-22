@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { ParamValue, ParamValues } from "@/params";
+import { isParamVisible, type ParamValue, type ParamValues } from "@/params";
 import { ColorToolPanel, type ColorToolPanelProps } from "./color-tool-panels";
 import { AdjustPresetBar } from "./adjust-preset-bar";
 import type { Effect } from "@/effects/types";
@@ -414,7 +414,11 @@ function EffectSection({
 					/>
 				) : (
 					<SectionFields>
-						{definition.params.map((param) => (
+						{definition.params
+							.filter((param) =>
+								isParamVisible({ param, values: { ...effect.params, ...renderParams } }),
+							)
+							.map((param) => (
 							<div key={param.key} className="flex flex-col gap-3.5">
 								<div className="px-4">{renderParamField(param)}</div>
 								<Separator />

@@ -90,6 +90,14 @@ export const ACTIONS = {
 		description: "Paste elements at playhead",
 		category: "editing",
 	},
+	"copy-style": {
+		description: "Copy the look of the selected element",
+		category: "editing",
+	},
+	"paste-style": {
+		description: "Paste the copied look onto selected elements",
+		category: "editing",
+	},
 	"toggle-snapping": {
 		description: "Toggle snapping",
 		category: "editing",
@@ -180,6 +188,8 @@ const ACTION_DEFAULT_SHORTCUTS = [
 	["delete-selected", ["backspace", "delete"]],
 	["copy-selected", ["ctrl+c"]],
 	["paste-copied", ["ctrl+v"]],
+	["copy-style", ["ctrl+alt+c"]],
+	["paste-style", ["ctrl+alt+v"]],
 	["toggle-snapping", ["n"]],
 	["toggle-keyframes-selected", ["alt+k"]],
 	["previous-keyframe", ["alt+j"]],

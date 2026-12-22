@@ -177,7 +177,10 @@ interface BaseParamDefinition<TKey extends string = string> {
 	label: string;
 	group?: ParamGroup;
 	keyframable?: boolean;
-	dependencies?: Array<{ param: string; equals: ParamValue }>;
+	/** Shown only while the other settings have one of these values. */
+	dependencies?: Array<{ param: string; equals: ParamValue | ParamValue[] }>;
+	/** Never shown in the settings panel. */
+	isHidden?: boolean;
 }
 
 export interface NumberParamDefinition<TKey extends string = string>
@@ -339,4 +342,18 @@ export function coerceParamValue({
 			return exhaustive;
 		}
 	}
+}
+
+/** Whether a setting applies, given the values of the settings it depends on. */
+export function isParamVisible({
+	param,
+	values,
+}: {
+	param: ParamDefinition;
+	values: ParamValues;
+}): boolean {
+	if (param.isHidden) return false;
+	return (param.dependencies ?? []).every(({ param: key, equals }) =>
+		[equals].flat().includes(values[key]),
+	);
 }

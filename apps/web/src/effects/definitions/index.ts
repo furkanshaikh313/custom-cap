@@ -6,10 +6,12 @@ import { filterEffectDefinitions } from "./filters";
 import { distortEffectDefinitions, repeatEffectDefinitions } from "./warp";
 import { moveEffectDefinitions } from "./move";
 import { streakEffectDefinitions } from "./streak";
+import { styleEffectDefinitions } from "./style";
 import { styliseEffectDefinitions } from "./stylise";
 import { colorToolEffectDefinitions } from "./color-tools";
 
 const defaultEffects = [
+	...styleEffectDefinitions,
 	...moveEffectDefinitions,
 	...repeatEffectDefinitions,
 	...distortEffectDefinitions,

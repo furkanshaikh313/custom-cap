@@ -5,7 +5,7 @@ import { Section, SectionContent, SectionFields } from "@/components/section";
 import { useElementPlayhead } from "@/components/editor/panels/properties/hooks/use-element-playhead";
 import { useKeyframedParamProperty } from "@/components/editor/panels/properties/hooks/use-keyframed-param-property";
 import { PropertyParamField } from "@/components/editor/panels/properties/components/property-param-field";
-import type { ParamValue, ParamValues } from "@/params";
+import { isParamVisible, type ParamValue, type ParamValues } from "@/params";
 import {
 	getElementParams,
 	readElementParamValue,
@@ -40,7 +40,7 @@ export function ElementParamsTab({
 	);
 	const baseValues = buildValues({ element, params });
 	const visibleParams = params.filter((param) =>
-		isVisible({ param, values: baseValues }),
+		isParamVisible({ param, values: baseValues }),
 	);
 	const groups = groupParamsBySection({ params: visibleParams, sectionKey });
 
@@ -228,29 +228,4 @@ function buildValues({
 		}
 	}
 	return values;
-}
-
-function isVisible({
-	param,
-	values,
-}: {
-	param: ElementParamDefinition;
-	values: ParamValues;
-}): boolean {
-	return (param.dependencies ?? []).every((dependency) =>
-		areParamValuesEqual({
-			left: values[dependency.param],
-			right: dependency.equals,
-		}),
-	);
-}
-
-function areParamValuesEqual({
-	left,
-	right,
-}: {
-	left: ParamValue | undefined;
-	right: ParamValue;
-}): boolean {
-	return left === right;
 }

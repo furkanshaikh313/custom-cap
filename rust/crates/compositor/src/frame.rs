@@ -40,6 +40,9 @@ pub struct LayerDescriptor {
     #[serde(default)]
     pub effect_pass_groups: Vec<Vec<EffectPassDescriptor>>,
     pub mask: Option<LayerMaskDescriptor>,
+    /// Effects that follow the masked shape, such as a border or shadow.
+    #[serde(default)]
+    pub after_mask_pass_groups: Vec<Vec<EffectPassDescriptor>>,
     #[serde(default)]
     pub motion_blur: Option<MotionBlurDescriptor>,
 }

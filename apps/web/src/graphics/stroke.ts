@@ -4,6 +4,13 @@ type GraphicRenderContext =
 	| CanvasRenderingContext2D
 	| OffscreenCanvasRenderingContext2D;
 
+interface StrokeLook {
+	strokeWidth: number;
+	strokeColor: string;
+	lineCap: CanvasLineCap;
+	dash: number[];
+}
+
 function createTempCanvas({
 	width,
 	height,
@@ -26,29 +33,36 @@ function applyStroke({
 	path,
 	strokeWidth,
 	strokeColor,
-}: {
+	lineCap,
+	dash,
+}: StrokeLook & {
 	ctx: GraphicRenderContext;
 	path: Path2D;
-	strokeWidth: number;
-	strokeColor: string;
 }) {
 	ctx.strokeStyle = strokeColor;
 	ctx.lineWidth = strokeWidth;
+	ctx.lineCap = lineCap;
+	ctx.setLineDash(dash);
 	ctx.stroke(path);
+	ctx.setLineDash([]);
 }
 
 export function applyAlignedStroke({
 	ctx,
 	path,
+	shape,
 	strokeWidth,
 	strokeAlign,
 	strokeColor,
-}: {
+	lineCap,
+	dash,
+}: StrokeLook & {
 	ctx: GraphicRenderContext;
+	/** What to draw. May be only part of the shape's edge. */
 	path: Path2D;
-	strokeWidth: number;
+	/** The whole shape, which decides what is inside and outside. */
+	shape: Path2D;
 	strokeAlign: GraphicStrokeAlign;
-	strokeColor: string;
 }): void {
 	if (strokeWidth <= 0) {
 		return;
@@ -56,12 +70,14 @@ export function applyAlignedStroke({
 
 	if (strokeAlign === "inside") {
 		ctx.save();
-		ctx.clip(path);
+		ctx.clip(shape);
 		applyStroke({
 			ctx,
 			path,
 			strokeWidth: strokeWidth * 2,
 			strokeColor,
+			lineCap,
+			dash,
 		});
 		ctx.restore();
 		return;
@@ -77,19 +93,25 @@ export function applyAlignedStroke({
 			return;
 		}
 
+		strokeCtx.setTransform(ctx.getTransform());
 		applyStroke({
 			ctx: strokeCtx,
 			path,
 			strokeWidth: strokeWidth * 2,
 			strokeColor,
+			lineCap,
+			dash,
 		});
 
 		// Keep only the outer half of the doubled stroke so alpha fills do not
 		// leave a visible inner stroke behind.
 		strokeCtx.globalCompositeOperation = "destination-out";
-		strokeCtx.fill(path);
+		strokeCtx.fill(shape);
 
+		ctx.save();
+		ctx.resetTransform();
 		ctx.drawImage(strokeCanvas, 0, 0);
+		ctx.restore();
 		return;
 	}
 
@@ -98,5 +120,7 @@ export function applyAlignedStroke({
 		path,
 		strokeWidth,
 		strokeColor,
+		lineCap,
+		dash,
 	});
 }

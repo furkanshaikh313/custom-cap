@@ -28,8 +28,12 @@ export interface VisualNodeParams {
 export interface ResolvedVisualNodeState {
 	localTime: number;
 	transform: Transform;
+	/** Size on the canvas before the layer's own scale. */
+	size: { width: number; height: number };
 	opacity: number;
 	effectPasses: EffectPass[][];
+	/** Passes drawn after the mask, such as a border. Only used on masked layers. */
+	afterMaskPasses?: EffectPass[][];
 	/** Poses to average for motion blur. Null when off or when the layer is still. */
 	motion: Transform[] | null;
 }

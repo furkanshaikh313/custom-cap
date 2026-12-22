@@ -85,6 +85,10 @@ export interface EffectDefinition {
 	 * masks move along and motion blur sees the movement.
 	 */
 	motion?: (params: { effectParams: ParamValues; scene: EffectScene }) => EffectMotion;
+	/** Drawn after the layer's mask, so it follows the masked shape. */
+	afterMask?: boolean;
+	/** "inset" shrinks the thumbnail's picture, for effects seen around the layer. */
+	preview?: "inset";
 	/** Changes by itself over time, so its thumbnail plays on hover. */
 	isAnimated?: boolean;
 }

@@ -549,6 +549,17 @@ impl Compositor {
             );
         }
 
+        if !layer.after_mask_pass_groups.is_empty() {
+            current = self.apply_effect_groups(
+                context,
+                encoder,
+                &current,
+                frame.width,
+                frame.height,
+                &layer.after_mask_pass_groups,
+            )?;
+        }
+
         if let Some(motion_blur) = motion_blur
             && motion_blur.stage == MotionBlurStage::Layer
         {

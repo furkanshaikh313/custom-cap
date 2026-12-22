@@ -6,9 +6,9 @@ import {
 	useKeyframedParamProperty,
 	type KeyframedParamPropertyResult,
 } from "@/components/editor/panels/properties/hooks/use-keyframed-param-property";
-import type { ParamDefinition, ParamValues } from "@/params";
+import { isParamVisible, type ParamDefinition, type ParamValues } from "@/params";
 import type { GraphicElement } from "@/timeline";
-import { graphicsRegistry, registerDefaultGraphics, resolveGraphicElementParamsAtTime } from "@/graphics";
+import { PATH_GRAPHIC_ID, graphicsRegistry, registerDefaultGraphics, resolveGraphicElementParamsAtTime } from "@/graphics";
 import { useElementPreview } from "@/timeline/hooks/use-element-preview";
 import { useEditor } from "@/editor/use-editor";
 import {
@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { MinusSignIcon, PlusSignIcon } from "@hugeicons/core-free-icons";
 import { cn } from "@/utils/ui";
+import { usePenStore } from "@/pen/pen-store";
 import type { MediaTime } from "@/wasm";
 
 registerDefaultGraphics();
@@ -53,7 +54,11 @@ export function GraphicTab({
 		localTime,
 	});
 
-	const shapeParams = definition.params.filter((p) => p.group !== "stroke");
+	const shapeParams = definition.params.filter(
+		(param) =>
+			param.group !== "stroke" &&
+			isParamVisible({ param, values: resolvedParams }),
+	);
 	const hasStrokeParams = definition.params.some((p) => p.group === "stroke");
 
 	return (
@@ -64,6 +69,9 @@ export function GraphicTab({
 				</SectionHeader>
 				<SectionContent>
 					<SectionFields>
+						{element.definitionId === PATH_GRAPHIC_ID && (
+							<EditPointsButton trackId={trackId} elementId={element.id} />
+						)}
 						{shapeParams.map((param) => (
 							<AnimatedGraphicParamField
 								key={param.key}
@@ -80,6 +88,30 @@ export function GraphicTab({
 			</Section>
 			{hasStrokeParams && <StrokeSection element={element} trackId={trackId} />}
 		</div>
+	);
+}
+
+function EditPointsButton({
+	trackId,
+	elementId,
+}: {
+	trackId: string;
+	elementId: string;
+}) {
+	const isEditing = usePenStore(({ mode }) => mode?.kind === "edit");
+	const setMode = usePenStore((state) => state.setMode);
+
+	return (
+		<Button
+			variant={isEditing ? "secondary" : "outline"}
+			size="sm"
+			className="w-full"
+			onClick={() =>
+				setMode(isEditing ? null : { kind: "edit", trackId, elementId })
+			}
+		>
+			{isEditing ? "Done editing" : "Edit points"}
+		</Button>
 	);
 }
 
@@ -107,7 +139,11 @@ function StrokeSection({
 		element: liveElement,
 		localTime,
 	});
-	const strokeParams = definition.params.filter((p) => p.group === "stroke");
+	const strokeParams = definition.params.filter(
+		(param) =>
+			param.group === "stroke" &&
+			isParamVisible({ param, values: resolvedParams }),
+	);
 	const lastStrokeWidth = useRef(DEFAULT_STROKE_WIDTH);
 	const isStrokeEnabled = Number(element.params.strokeWidth ?? 0) > 0;
 

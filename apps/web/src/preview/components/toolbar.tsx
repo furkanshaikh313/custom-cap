@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import {
 	FullScreenIcon,
 	PauseIcon,
+	PenTool03Icon,
 	PlayIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -24,6 +25,7 @@ import { PREVIEW_ZOOM_PRESETS } from "@/preview/zoom";
 import { usePreviewViewport } from "./preview-viewport";
 import { GridPopover } from "./guide-popover";
 import { usePreviewStore } from "@/preview/preview-store";
+import { usePenStore } from "@/pen/pen-store";
 import type { MediaTime } from "@/wasm";
 
 export function PreviewToolbar({
@@ -36,6 +38,7 @@ export function PreviewToolbar({
 			<TimecodeDisplay />
 			<PlayPauseButton />
 			<div className="justify-self-end flex items-center gap-2.5">
+				<PenButton />
 				<ZoomSelect />
 				<Separator orientation="vertical" className="h-4" />
 				{/* v0.4.0 */}
@@ -128,6 +131,24 @@ function ZoomSelect() {
 				))}
 			</SelectContent>
 		</Select>
+	);
+}
+
+function PenButton() {
+	const isDrawing = usePenStore((state) => state.mode?.kind === "draw");
+	const setMode = usePenStore((state) => state.setMode);
+
+	return (
+		<Button
+			variant={isDrawing ? "secondary" : "text"}
+			size="icon"
+			title="Draw with the pen"
+			aria-label="Draw with the pen"
+			aria-pressed={isDrawing}
+			onClick={() => setMode(isDrawing ? null : { kind: "draw" })}
+		>
+			<HugeiconsIcon icon={PenTool03Icon} />
+		</Button>
 	);
 }
 

@@ -5,6 +5,7 @@ import type { ParamValues } from "@/params";
 import { graphicsRegistry } from "./registry";
 import {
 	NULL_GRAPHIC_ID,
+	PATH_GRAPHIC_ID,
 	registerDefaultGraphics,
 	ellipseGraphicDefinition,
 	polygonGraphicDefinition,
@@ -99,6 +100,27 @@ export function resolveGraphicElementParamsAtTime({
 	});
 }
 
+/** A shape's size in shape units. */
+export function getGraphicSize({
+	definitionId,
+	params,
+}: {
+	definitionId: string;
+	params: ParamValues;
+}): { width: number; height: number } {
+	return (
+		getGraphicDefinition({ definitionId }).getSize?.({ params }) ?? {
+			width: DEFAULT_GRAPHIC_SOURCE_SIZE,
+			height: DEFAULT_GRAPHIC_SOURCE_SIZE,
+		}
+	);
+}
+
+/** Canvas pixels per shape unit, before the layer's own scale. */
+export function getGraphicUnitScale(canvas: { width: number; height: number }): number {
+	return Math.min(canvas.width, canvas.height) / DEFAULT_GRAPHIC_SOURCE_SIZE;
+}
+
 export function buildGraphicPreviewUrl({
 	definitionId,
 	params,
@@ -143,6 +165,7 @@ export function buildGraphicPreviewUrl({
 export {
 	DEFAULT_GRAPHIC_SOURCE_SIZE,
 	NULL_GRAPHIC_ID,
+	PATH_GRAPHIC_ID,
 	ellipseGraphicDefinition,
 	graphicsRegistry,
 	polygonGraphicDefinition,

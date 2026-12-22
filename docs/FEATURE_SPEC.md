@@ -277,3 +277,28 @@ app itself could not be opened, so nothing here has been compared with it.
 - Known: a video can show a neighbouring frame at the same time depending on where the playhead came from.
   Seen without any effects; not investigated.
 - The GPU engine changed: rebuild and copy the WASM package (see the build note above).
+
+### 2026-12-22: Phase 7, shapes and styling
+Original work; not compared with Alight Motion (see Phase 5).
+- **Shapes**: every shape supplies an outline of curves (`graphics/outline.ts`) and shares one painter
+  (`graphics/shape-style.ts`). Fill is solid, linear, radial or none. The stroke has start, end and
+  offset (keyframe Line end from 0 to 100 and it draws itself), dashes, and round or flat ends.
+  Shapes are drawn at the size they are shown, so large ones are sharp. Old projects keep their look.
+- **Border, Shadow and Gradient** are effects in a new Style group, so they work on text, photos, video,
+  stickers and shapes and can be keyframed. Text clips now have an Effects tab. On a masked layer the
+  border and shadow follow the mask (`afterMask`, `after_mask_pass_groups` in the engine), and a wipe
+  hides them with the layer. Shaders: `spread` grows a silhouette in halving steps, `layer_style` paints.
+- **Pen tool**: button under the preview. Click for corners, drag for curves, click the first point to
+  close, Enter or Escape to finish. "Edit points" in the Graphic tab moves points and handles (Alt breaks
+  a handle pair), double-click swaps corner and curve, a click on the line adds a point, Delete removes
+  one. Each edit is one undo step. A path is a normal shape (`path`), so all fills and strokes apply.
+- **Copy and paste style** (Ctrl+Alt+C, Ctrl+Alt+V, or the clip menu): fill, stroke, text look, opacity,
+  blend mode, effects and their keyframes, onto one or several layers in one undo step. The target's
+  effects are replaced. Content, position, timing, masks and motion blur stay as they are.
+- Limits: an outside stroke is still cut off where a shape touches its box, as before (the Border effect
+  is not). A path cannot morph over time. Editing points recentres the layer only when its position is
+  not keyframed or linked.
+- Verified in the browser: drawing, closing and editing on a rotated and stretched path, undo, each fill
+  and stroke option, each style on text, photo, shape and masked photo, motion blur with a masked border,
+  a wipe, and exports matching the preview. Not checked: borders on stickers or on a video clip.
+- The GPU engine changed: rebuild and copy the WASM package (see the build note above).

@@ -1,5 +1,6 @@
 import { createCanvasSurface } from "./canvas-utils";
 import { effectsRegistry, resolveEffectPasses } from "@/effects";
+import { backdropPass } from "@/effects/definitions/style";
 import { canvasSpace } from "@/effects/scene";
 import { buildDefaultParamValues } from "@/params/registry";
 import type { ParamValues } from "@/params";
@@ -8,6 +9,8 @@ import { gpuRenderer } from "./gpu-renderer";
 const PREVIEW_SIZE = 160;
 /** Thumbnails are small, so lengths are drawn as if for a frame this many times larger. */
 const PREVIEW_LENGTH_SCALE = 3;
+/** Share of the thumbnail an inset picture leaves free on each side. */
+const INSET_MARGIN = 0.2;
 const PREVIEW_IMAGE_PATH = "/effects/preview.jpg";
 
 class EffectPreviewService {
@@ -64,7 +67,14 @@ class EffectPreviewService {
 					? params
 					: buildDefaultParamValues(definition.params);
 
-			const space = canvasSpace({ width: size, height: size });
+			const isInset = definition.preview === "inset";
+			const frame = canvasSpace({ width: size, height: size });
+			const inner = size * (1 - INSET_MARGIN * 2);
+			const space = {
+				...frame,
+				unit: frame.unit * PREVIEW_LENGTH_SCALE,
+				...(isInset ? { size: { width: inner, height: inner } } : {}),
+			};
 			const speed = resolvedParams.speed;
 			const passes = resolveEffectPasses({
 				definition,
@@ -72,16 +82,16 @@ class EffectPreviewService {
 				width: uniformDimensions?.width ?? size,
 				height: uniformDimensions?.height ?? size,
 				scene: {
-					space: { ...space, unit: space.unit * PREVIEW_LENGTH_SCALE },
+					space,
 					time,
 					phase: typeof speed === "number" ? speed * time : time,
 				},
 			});
 			const result = this.applyGpuEffect({
-				source,
+				source: isInset ? this.insetSource({ source }) : source,
 				width: size,
 				height: size,
-				passes,
+				passes: isInset ? [...passes, backdropPass(space)] : passes,
 			});
 
 			targetCtx.drawImage(result, 0, 0, size, size);
@@ -139,6 +149,30 @@ class EffectPreviewService {
 			this.testSourceCanvas = this.createTestSource({ width, height });
 		}
 		return this.testSourceCanvas;
+	}
+
+	/** The picture in a smaller rounded box, so there is room around it. */
+	private insetSource({ source }: { source: OffscreenCanvas }): OffscreenCanvas {
+		const { width, height } = source;
+		const { canvas, context } = createCanvasSurface({ width, height });
+		const margin = width * INSET_MARGIN;
+		context.beginPath();
+		context.roundRect(
+			margin,
+			margin,
+			width - margin * 2,
+			height - margin * 2,
+			width * 0.08,
+		);
+		context.clip();
+		context.drawImage(
+			source,
+			margin,
+			margin,
+			width - margin * 2,
+			height - margin * 2,
+		);
+		return canvas;
 	}
 
 	private applyGpuEffect({
