@@ -1,3 +1,4 @@
+import type { LayerGroup } from "@/groups/types";
 import type { LayerLink } from "@/linking/links";
 import type { SpeedCurve } from "@/retime/curve";
 import type { ElementAnimations } from "@/animation/types";
@@ -197,6 +198,8 @@ export interface GraphicElement extends BaseTimelineElement {
 	hidden?: boolean;
 	effects?: Effect[];
 	masks?: Mask[];
+	/** Set on groups: the layers inside. */
+	group?: LayerGroup;
 }
 
 export interface EffectElement extends BaseTimelineElement {

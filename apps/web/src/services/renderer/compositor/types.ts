@@ -1,4 +1,5 @@
 import type { BlendMode } from "@/rendering";
+import type { Matrix3 } from "@/scene3d/matrix";
 import type { EffectPass } from "@/effects/types";
 
 export type FrameDescriptor = {
@@ -22,6 +23,12 @@ export type FrameItemDescriptor =
 			afterMaskPassGroups?: EffectPass[][];
 			mask: LayerMaskDescriptor | null;
 			motionBlur?: MotionBlurDescriptor;
+			/** Set on groups: the layers to draw instead of `textureId`. */
+			content?: {
+				items: FrameItemDescriptor[];
+				/** Layers whose shape cuts the others. */
+				matte: { items: FrameItemDescriptor[]; inverted: boolean } | null;
+			};
 	  }
 	| {
 			type: "sceneEffect";
@@ -36,6 +43,8 @@ export type QuadTransformDescriptor = {
 	rotationDegrees: number;
 	flipX: boolean;
 	flipY: boolean;
+	/** For layers in depth: canvas pixels to a place (0 to 1) on the texture, row by row. */
+	matrix?: Matrix3;
 };
 
 export type MotionBlurDescriptor = {
@@ -52,6 +61,8 @@ export type LayerMaskDescriptor = {
 	textureId: string;
 	feather: number;
 	inverted: boolean;
+	/** Where the texture goes. Without it the texture covers the canvas. */
+	transform?: QuadTransformDescriptor;
 };
 
 export type TextureCanvasDrawFn = (

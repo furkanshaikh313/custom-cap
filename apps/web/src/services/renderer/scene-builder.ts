@@ -19,7 +19,15 @@ import {
 	readOpacityFromParams,
 } from "@/rendering";
 
-import { NULL_GRAPHIC_ID } from "@/graphics";
+import { CAMERA_GRAPHIC_ID, NULL_GRAPHIC_ID } from "@/graphics";
+import { readGroupMatte } from "@/graphics/definitions/group";
+import { isGroup, type GroupElement } from "@/groups/tree";
+import {
+	createCameraLookup,
+	depthAt,
+	FIXED_TO_SCREEN_KEY,
+} from "@/scene3d/camera";
+import { GroupNode } from "./nodes/group-node";
 import type { ElementIndex } from "@/linking/links";
 import { indexElements, worldTransformAt } from "@/linking/resolve";
 import { computeTrackTransitionWindows } from "@/transitions/resolve";
@@ -45,6 +53,13 @@ function buildMotionParams({
 }) {
 	return {
 		motionBlur: readMotionBlurFromParams({ params: element.params }),
+		depthAt: (localTime: number) =>
+			depthAt({
+				params: element.params,
+				animations: element.animations,
+				localTime,
+			}),
+		isFixedToScreen: element.params[FIXED_TO_SCREEN_KEY] === true,
 		...(element.link && {
 			worldTransformAt: (time: number) =>
 				worldTransformAt({ element, time, index }),
@@ -58,12 +73,15 @@ function buildTrackNodes({
 	mediaMap,
 	canvasSize,
 	isPreview,
+	showControllers,
 }: {
 	tracks: TimelineTrack[];
 	index: ElementIndex<TimelineElement>;
 	mediaMap: Map<string, MediaAsset>;
 	canvasSize: TCanvasSize;
 	isPreview?: boolean;
+	/** Draws nulls, for the timeline that is being edited. */
+	showControllers?: boolean;
 }): AnyBaseNode[] {
 	const nodes: AnyBaseNode[] = [];
 
@@ -178,7 +196,14 @@ function buildTrackNodes({
 
 			if (element.type === "graphic") {
 				// Nulls are controllers: visible while editing, never in the result.
-				if (element.definitionId === NULL_GRAPHIC_ID && !isPreview) {
+				if (element.definitionId === NULL_GRAPHIC_ID && !showControllers) {
+					continue;
+				}
+				if (element.definitionId === CAMERA_GRAPHIC_ID) continue;
+				if (isGroup(element)) {
+					nodes.push(
+						buildGroupNode({ element, index, mediaMap, canvasSize, isPreview }),
+					);
 					continue;
 				}
 				nodes.push(
@@ -203,6 +228,79 @@ function buildTrackNodes({
 	}
 
 	return nodes;
+}
+
+/** The visible tracks of a timeline, bottom to top. */
+function getDrawnTracks({ tracks }: { tracks: SceneTracks }): TimelineTrack[] {
+	return [
+		...tracks.overlay.filter((track) => !("hidden" in track && track.hidden)),
+		...(!tracks.main.hidden ? [tracks.main] : []),
+	].reverse();
+}
+
+function buildGroupNode({
+	element,
+	index,
+	mediaMap,
+	canvasSize,
+	isPreview,
+}: {
+	element: GroupElement;
+	index: ElementIndex<TimelineElement>;
+	mediaMap: Map<string, MediaAsset>;
+	canvasSize: TCanvasSize;
+	isPreview?: boolean;
+}): GroupNode {
+	const { tracks: inside, box, pivot } = element.group;
+	const insideIndex = indexElements({ tracks: inside });
+	const drawnTracks = getDrawnTracks({ tracks: inside });
+	const matte = readGroupMatte(element.params.matte);
+	const matteTrack =
+		matte === "none"
+			? undefined
+			: drawnTracks.findLast(
+					(track) =>
+						track.type !== "effect" &&
+						track.elements.some(
+							(layer) =>
+								layer.type !== "graphic" ||
+								(layer.definitionId !== CAMERA_GRAPHIC_ID &&
+									layer.definitionId !== NULL_GRAPHIC_ID),
+						),
+				);
+	const build = (tracks: TimelineTrack[]) =>
+		buildTrackNodes({
+			tracks,
+			index: insideIndex,
+			mediaMap,
+			canvasSize,
+			isPreview,
+		});
+	return new GroupNode({
+		content: build(drawnTracks.filter((track) => track !== matteTrack)),
+		matte: matteTrack
+			? { nodes: build([matteTrack]), isInverted: matte === "outside" }
+			: null,
+		cameraLookup: createCameraLookup({ tracks: inside, index: insideIndex }),
+		box: {
+			x: box.x - pivot.x,
+			y: box.y - pivot.y,
+			width: box.width,
+			height: box.height,
+		},
+		pivot,
+		duration: element.duration,
+		timeOffset: element.startTime,
+		trimStart: element.trimStart,
+		trimEnd: element.trimEnd,
+		transform: buildTransformFromParams({ params: element.params }),
+		...buildMotionParams({ element, index }),
+		animations: element.animations,
+		opacity: readOpacityFromParams({ params: element.params }),
+		blendMode: readBlendModeFromParams({ params: element.params }),
+		effects: element.effects ?? [],
+		masks: element.masks ?? [],
+	});
 }
 
 function buildBlurBackgroundNodes({
@@ -271,23 +369,23 @@ export function buildScene({
 	background,
 	isPreview,
 }: BuildSceneParams) {
-	const rootNode = new RootNode({ duration });
+	// Hidden layers still count: other layers may follow them.
+	const index = indexElements({ tracks });
+	const rootNode = new RootNode({
+		duration,
+		cameraLookup: createCameraLookup({ tracks, index }),
+	});
 	const mediaMap = new Map(mediaAssets.map((m) => [m.id, m]));
 
-	const visibleTracks = [
-		...tracks.overlay.filter((track) => !("hidden" in track && track.hidden)),
-		...(!tracks.main.hidden ? [tracks.main] : []),
-	];
-	const orderedTracksBottomToTop = visibleTracks.slice().reverse();
 	const mainTrack = tracks.main.hidden ? undefined : tracks.main;
 
 	const allNodes = buildTrackNodes({
-		tracks: orderedTracksBottomToTop,
-		// Hidden layers still count: other layers may follow them.
-		index: indexElements({ tracks }),
+		tracks: getDrawnTracks({ tracks }),
+		index,
 		mediaMap,
 		canvasSize,
 		isPreview,
+		showControllers: isPreview,
 	});
 
 	if (background.type === "blur") {

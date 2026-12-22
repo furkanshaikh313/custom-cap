@@ -21,6 +21,7 @@ import {
 	migrations,
 	runStorageMigrations,
 } from "@/services/storage/migrations";
+import { mapElementsDeep } from "@/groups/tree";
 import type { Bookmark, SceneTracks, TScene } from "@/timeline";
 import { roundMediaTime } from "@/wasm";
 
@@ -119,16 +120,14 @@ class StorageService {
 	}
 
 	private stripAudioBuffers({ tracks }: { tracks: SceneTracks }): SceneTracks {
-		return {
-			...tracks,
-			audio: tracks.audio.map((track) => ({
-				...track,
-				elements: track.elements.map((element) => {
-					const { buffer: _buffer, ...rest } = element;
-					return rest;
-				}),
-			})),
-		};
+		return mapElementsDeep({
+			tracks,
+			update: (element) => {
+				if (element.type !== "audio") return element;
+				const { buffer: _buffer, ...rest } = element;
+				return rest;
+			},
+		});
 	}
 
 	async saveProject({ project }: { project: TProject }): Promise<void> {

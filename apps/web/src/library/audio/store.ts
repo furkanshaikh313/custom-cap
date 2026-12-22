@@ -3,8 +3,9 @@
 import { create } from "zustand";
 import { toast } from "sonner";
 import { EditorCore } from "@/core";
+import { collectElementsDeep } from "@/groups/tree";
 import { buildLibraryAudioElement } from "@/timeline/element-utils";
-import type { AudioElement, LibraryCredit, SceneTracks } from "@/timeline";
+import type { LibraryCredit, SceneTracks } from "@/timeline";
 import { mediaTimeFromSeconds } from "@/wasm";
 import type { LibraryAudioItem, LibraryAudioKind } from "./types";
 
@@ -209,13 +210,10 @@ export const useLibraryAudioStore = create<LibraryAudioState>()((set, get) => ({
 /** Every library credit used in the scene's tracks, without duplicates. */
 export function collectProjectCredits(tracks: SceneTracks): LibraryCredit[] {
 	const byAttribution = new Map<string, LibraryCredit>();
-	const all = [...tracks.overlay, tracks.main, ...tracks.audio];
-	for (const track of all) {
-		for (const element of track.elements) {
-			if (element.type !== "audio") continue;
-			const credit = (element as AudioElement).credit;
-			if (credit) byAttribution.set(credit.attribution, credit);
-		}
+	for (const element of collectElementsDeep(tracks)) {
+		if (element.type !== "audio") continue;
+		const { credit } = element;
+		if (credit) byAttribution.set(credit.attribution, credit);
 	}
 	return [...byAttribution.values()];
 }

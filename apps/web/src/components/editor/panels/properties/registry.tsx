@@ -30,6 +30,8 @@ import { SpeedTab } from "@/speed/components/speed-tab";
 import { GraphicTab } from "@/graphics/components/graphic-tab";
 import { OcShapesIcon } from "@/components/icons";
 import { NULL_GRAPHIC_ID } from "@/graphics";
+import { DEPTH_PARAM_KEYS, isCamera } from "@/scene3d/camera";
+import { DepthSection } from "@/scene3d/components/depth-section";
 import { LinkSection } from "@/linking/components/link-section";
 import { TransitionTab } from "@/transitions/components/transition-tab";
 
@@ -42,6 +44,14 @@ const TRANSFORM_PARAM_KEYS = [
 ] as const;
 
 const MOTION_PARAM_KEYS = [...TRANSFORM_PARAM_KEYS, "motionBlur"] as const;
+
+/** A camera has no size. */
+const CAMERA_PARAM_KEYS = [
+	"transform.positionX",
+	"transform.positionY",
+	...DEPTH_PARAM_KEYS,
+	"transform.rotate",
+] as const;
 
 const BLENDING_PARAM_KEYS = ["opacity", "blendMode"] as const;
 const AUDIO_PARAM_KEYS = [
@@ -117,10 +127,17 @@ function buildTransformTab({
 					element={element}
 					trackId={trackId}
 					paramKeys={
-						isNullElement(element) ? TRANSFORM_PARAM_KEYS : MOTION_PARAM_KEYS
+						isCamera(element)
+							? CAMERA_PARAM_KEYS
+							: isNullElement(element)
+								? TRANSFORM_PARAM_KEYS
+								: MOTION_PARAM_KEYS
 					}
 					sectionKey="transform"
 				/>
+				{!isCamera(element) && !isNullElement(element) && (
+					<DepthSection element={element} trackId={trackId} />
+				)}
 				<LinkSection element={element} trackId={trackId} />
 			</>
 		),
@@ -344,6 +361,12 @@ function getGraphicConfig({
 		return {
 			defaultTab: "transform",
 			tabs: [buildTransformTab({ element })],
+		};
+	}
+	if (isCamera(element)) {
+		return {
+			defaultTab: "transform",
+			tabs: [buildTransformTab({ element }), buildGraphicTab({ element })],
 		};
 	}
 	return {

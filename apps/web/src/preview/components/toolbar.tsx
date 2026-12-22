@@ -7,6 +7,7 @@ import { invokeAction } from "@/actions";
 import { EditableTimecode } from "@/components/editable-timecode";
 import { Button } from "@/components/ui/button";
 import {
+	Camera01Icon,
 	FullScreenIcon,
 	PauseIcon,
 	PenTool03Icon,
@@ -26,6 +27,7 @@ import { usePreviewViewport } from "./preview-viewport";
 import { GridPopover } from "./guide-popover";
 import { usePreviewStore } from "@/preview/preview-store";
 import { usePenStore } from "@/pen/pen-store";
+import { addCamera } from "@/scene3d/add-camera";
 import type { MediaTime } from "@/wasm";
 
 export function PreviewToolbar({
@@ -38,6 +40,7 @@ export function PreviewToolbar({
 			<TimecodeDisplay />
 			<PlayPauseButton />
 			<div className="justify-self-end flex items-center gap-2.5">
+				<CameraButton />
 				<PenButton />
 				<ZoomSelect />
 				<Separator orientation="vertical" className="h-4" />
@@ -131,6 +134,22 @@ function ZoomSelect() {
 				))}
 			</SelectContent>
 		</Select>
+	);
+}
+
+function CameraButton() {
+	const editor = useEditor();
+
+	return (
+		<Button
+			variant="text"
+			size="icon"
+			title="Add or select camera"
+			aria-label="Add or select camera"
+			onClick={() => addCamera({ editor })}
+		>
+			<HugeiconsIcon icon={Camera01Icon} />
+		</Button>
 	);
 }
 

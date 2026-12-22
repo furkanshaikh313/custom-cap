@@ -25,6 +25,7 @@ import {
 	type MigrationProgress,
 } from "@/services/storage/migrations";
 import { loadFonts } from "@/fonts/google-fonts";
+import { calculateTotalDuration } from "@/timeline";
 import { DEFAULTS } from "@/timeline/defaults";
 import { getElementFontFamilies } from "@/timeline/element-utils";
 import { getRaisedProjectFpsForImportedMedia } from "@/fps/utils";
@@ -650,9 +651,9 @@ export class ProjectManager {
 	private async updateThumbnailFromTimeline(): Promise<boolean> {
 		if (!this.active) return false;
 
-		const tracks = this.editor.scenes.getActiveScene().tracks;
+		const { tracks } = this.editor.scenes.getRootScene();
 		const mediaAssets = this.editor.media.getAssets();
-		const duration = this.editor.timeline.getTotalDuration();
+		const duration = calculateTotalDuration({ tracks });
 		const { canvasSize, background } = this.active.settings;
 
 		const scene = buildScene({

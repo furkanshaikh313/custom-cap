@@ -11,18 +11,26 @@ import {
 	readLayerStyle,
 	type LayerStyle,
 } from "@/clipboard/style";
-import { buildDefaultGraphicInstance, NULL_GRAPHIC_ID } from "@/graphics";
+import {
+	buildDefaultGraphicInstance,
+	CAMERA_GRAPHIC_ID,
+	NULL_GRAPHIC_ID,
+} from "@/graphics";
 import type { TimelineElement, VisualElement } from "@/timeline";
 import { isVisualElement } from "@/timeline/element-utils";
 import type { MediaTime } from "@/wasm";
 
 type StylableElement = Exclude<VisualElement, { type: "effect" }>;
 
-/** Layers that are drawn. A null has nothing to style. */
+/** Layers that are drawn. Nulls and cameras have nothing to style. */
 function isStylable(element: TimelineElement): element is StylableElement {
 	return (
 		isVisualElement(element) &&
-		!(element.type === "graphic" && element.definitionId === NULL_GRAPHIC_ID)
+		!(
+			element.type === "graphic" &&
+			(element.definitionId === NULL_GRAPHIC_ID ||
+				element.definitionId === CAMERA_GRAPHIC_ID)
+		)
 	);
 }
 

@@ -23,6 +23,9 @@ import { Button } from "@/components/ui/button";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { MinusSignIcon, PlusSignIcon } from "@hugeicons/core-free-icons";
 import { cn } from "@/utils/ui";
+import { ungroupSelection } from "@/groups/commands";
+import { openGroup } from "@/groups/navigation";
+import { isGroup } from "@/groups/tree";
 import { usePenStore } from "@/pen/pen-store";
 import type { MediaTime } from "@/wasm";
 
@@ -72,6 +75,9 @@ export function GraphicTab({
 						{element.definitionId === PATH_GRAPHIC_ID && (
 							<EditPointsButton trackId={trackId} elementId={element.id} />
 						)}
+						{isGroup(element) && (
+							<GroupButtons elementId={element.id} trackId={trackId} />
+						)}
 						{shapeParams.map((param) => (
 							<AnimatedGraphicParamField
 								key={param.key}
@@ -87,6 +93,41 @@ export function GraphicTab({
 				</SectionContent>
 			</Section>
 			{hasStrokeParams && <StrokeSection element={element} trackId={trackId} />}
+		</div>
+	);
+}
+
+function GroupButtons({
+	trackId,
+	elementId,
+}: {
+	trackId: string;
+	elementId: string;
+}) {
+	const editor = useEditor();
+	return (
+		<div className="flex gap-2">
+			<Button
+				variant="outline"
+				size="sm"
+				className="flex-1"
+				onClick={() => openGroup({ editor, elementId })}
+			>
+				Open group
+			</Button>
+			<Button
+				variant="outline"
+				size="sm"
+				className="flex-1"
+				onClick={() => {
+					editor.selection.setSelectedElements({
+						elements: [{ trackId, elementId }],
+					});
+					ungroupSelection({ editor });
+				}}
+			>
+				Ungroup
+			</Button>
 		</div>
 	);
 }

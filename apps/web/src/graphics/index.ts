@@ -4,6 +4,8 @@ import { buildDefaultParamValues } from "@/params/registry";
 import type { ParamValues } from "@/params";
 import { graphicsRegistry } from "./registry";
 import {
+	CAMERA_GRAPHIC_ID,
+	GROUP_GRAPHIC_ID,
 	NULL_GRAPHIC_ID,
 	PATH_GRAPHIC_ID,
 	registerDefaultGraphics,
@@ -163,7 +165,9 @@ export function buildGraphicPreviewUrl({
 }
 
 export {
+	CAMERA_GRAPHIC_ID,
 	DEFAULT_GRAPHIC_SOURCE_SIZE,
+	GROUP_GRAPHIC_ID,
 	NULL_GRAPHIC_ID,
 	PATH_GRAPHIC_ID,
 	ellipseGraphicDefinition,

@@ -5,7 +5,7 @@ import { buildWaveformSourceKey } from "@/media/waveform-summary";
 import { storageService } from "@/services/storage/service";
 import { videoCache } from "@/services/video-cache/service";
 import { waveformCache } from "@/services/waveform-cache/service";
-import { hasMediaId } from "@/timeline/element-utils";
+import { withoutMedia } from "@/groups/media";
 import type { SceneTracks } from "@/timeline";
 
 export class RemoveMediaAssetCommand extends Command {
@@ -33,7 +33,7 @@ export class RemoveMediaAssetCommand extends Command {
 		const assets = editor.media.getAssets();
 
 		this.savedAssets = [...assets];
-		this.savedTracks = editor.scenes.getActiveScene().tracks;
+		this.savedTracks = editor.scenes.getRootScene().tracks;
 
 		this.removedAsset =
 			assets.find((media) => media.id === this.assetId) ?? null;
@@ -62,22 +62,14 @@ export class RemoveMediaAssetCommand extends Command {
 			assets: assets.filter((media) => media.id !== this.assetId),
 		});
 
-		const elementsToRemove: Array<{ trackId: string; elementId: string }> = [];
-
-		for (const track of [
-			...this.savedTracks.overlay,
-			this.savedTracks.main,
-			...this.savedTracks.audio,
-		]) {
-			for (const element of track.elements) {
-				if (hasMediaId(element) && element.mediaId === this.assetId) {
-					elementsToRemove.push({ trackId: track.id, elementId: element.id });
-				}
-			}
-		}
-
-		if (elementsToRemove.length > 0) {
-			editor.timeline.deleteElements({ elements: elementsToRemove });
+		const tracks = withoutMedia({
+			tracks: this.savedTracks,
+			mediaId: this.assetId,
+			time: editor.playback.getCurrentTime(),
+		});
+		if (tracks !== this.savedTracks) {
+			editor.selection.clearSelection();
+			editor.timeline.updateRootTracks(tracks);
 		}
 
 		storageService
@@ -113,7 +105,7 @@ export class RemoveMediaAssetCommand extends Command {
 		}
 
 		if (this.savedTracks) {
-			editor.timeline.updateTracks(this.savedTracks);
+			editor.timeline.updateRootTracks(this.savedTracks);
 		}
 	}
 }

@@ -20,8 +20,9 @@ import {
 import type { TCanvasSize } from "@/project/types";
 import type { ParamValues } from "@/params";
 import { followsAny } from "@/linking/links";
+import { createCanvasConverter } from "@/scene3d/converter";
+import { isGroup } from "@/groups/tree";
 import {
-	createLinkConverter,
 	indexElements,
 	transformToParams,
 } from "@/linking/resolve";
@@ -111,6 +112,7 @@ export interface SceneReader {
 	getCurrentTime: () => number;
 	getMediaAssets: () => MediaAsset[];
 	getCanvasSize: () => TCanvasSize;
+	openGroup: (elementId: string) => void;
 }
 
 export interface SelectionApi {
@@ -216,10 +218,12 @@ function toDragElementSnapshots({
 	elementsWithTracks,
 	tracks,
 	time,
+	canvas,
 }: {
 	elementsWithTracks: Array<{ track: TimelineTrack; element: TimelineElement }>;
 	tracks: SceneTracks;
 	time: number;
+	canvas: { width: number; height: number };
 }): DragElementSnapshot[] {
 	const index = indexElements({ tracks });
 	const draggedIds = new Set(elementsWithTracks.map(({ element }) => element.id));
@@ -237,7 +241,12 @@ function toDragElementSnapshots({
 				!followsAny({ elementId: element.id, ids: draggedIds, index }),
 		)
 		.map(({ track, element }) => {
-			const { toWorld, toOwn } = createLinkConverter({ element, time, tracks });
+			const { toWorld, toOwn } = createCanvasConverter({
+				element,
+				time,
+				tracks,
+				canvas,
+			});
 			return {
 				trackId: track.id,
 				elementId: element.id,
@@ -341,6 +350,10 @@ export class PreviewInteractionController {
 			elementsWithBounds: this.getVisibleElementsWithBounds(),
 		});
 
+		if (isGroup(hit?.element)) {
+			this.deps.scene.openGroup(hit.elementId);
+			return;
+		}
 		if (!hit || hit.element.type !== "text") return;
 
 		this.editingTextState = {
@@ -519,6 +532,7 @@ export class PreviewInteractionController {
 			}),
 			tracks: this.deps.scene.getTracks(),
 			time: this.deps.scene.getCurrentTime(),
+			canvas: this.deps.scene.getCanvasSize(),
 		});
 
 		if (draggableElements.length === 0) {

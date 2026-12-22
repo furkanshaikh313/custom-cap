@@ -5,9 +5,12 @@ import type { ParamValue } from "@/params";
 export const ANIMATION_PROPERTY_PATHS = [
 	"transform.positionX",
 	"transform.positionY",
+	"transform.positionZ",
 	"transform.scaleX",
 	"transform.scaleY",
 	"transform.rotate",
+	"transform.rotateX",
+	"transform.rotateY",
 	"opacity",
 	"volume",
 	"color",

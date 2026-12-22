@@ -59,16 +59,16 @@ export function measureTravel({
  * The poses a layer passes through while the shutter is open, centred on the
  * current frame. Null when it barely moves, so still layers cost nothing extra.
  */
-export function sampleMotion({
+export function sampleMotion<TPose extends Transform>({
 	poseAt,
 	shutter,
 	size,
 }: {
 	/** Pose at an offset (same unit as `shutter`) from the current frame. */
-	poseAt: (offset: number) => Transform;
+	poseAt: (offset: number) => TPose;
 	shutter: number;
 	size: LayerSize;
-}): Transform[] | null {
+}): TPose[] | null {
 	if (shutter <= 0) return null;
 	const posesAcrossShutter = (count: number) =>
 		Array.from({ length: count }, (_, index) =>

@@ -15,7 +15,10 @@ import { RootNode } from "../nodes/root-node";
 import { StickerNode } from "../nodes/sticker-node";
 import { renderTextToContext, TextNode } from "../nodes/text-node";
 import { VideoNode } from "../nodes/video-node";
-import type { ResolvedVisualSourceNodeState } from "../nodes/visual-node";
+import {
+	VisualNode,
+	type ResolvedVisualSourceNodeState,
+} from "../nodes/visual-node";
 import type {
 	FrameDescriptor,
 	FrameItemDescriptor,
@@ -27,7 +30,15 @@ import type {
 } from "./types";
 import { getGraphicUnitScale } from "@/graphics";
 import { canvasQuadForPose } from "@/motion-blur/sample";
-import type { Transform } from "@/rendering";
+import {
+	canvasToCanvasTexture,
+	canvasToTexture,
+	sortByDepth,
+	type LayerRect,
+	type PlacedTransform,
+} from "@/scene3d/projection";
+import { resolveTextOutlineShadow } from "@/text/outline-shadow";
+import { GroupNode } from "../nodes/group-node";
 
 type LayerItemDescriptor = Extract<FrameItemDescriptor, { type: "layer" }>;
 
@@ -68,6 +79,100 @@ export async function buildFrameDescriptor({
 	};
 }
 
+/** Where a node goes in depth. Null for things that keep their place in the list. */
+function depthOrderOf({ node }: { node: AnyBaseNode }): number | null {
+	if (node instanceof TextNode || node instanceof VisualNode) {
+		if (node.params.isFixedToScreen) return null;
+		return node.resolved?.transform.plane?.order ?? 0;
+	}
+	return null;
+}
+
+/** Collects the layers of one timeline, farthest first. */
+async function collectNodes({
+	nodes,
+	renderer,
+	path,
+	items,
+	textures,
+}: {
+	nodes: readonly AnyBaseNode[];
+	renderer: CanvasRenderer;
+	path: string;
+	items: FrameItemDescriptor[];
+	textures: Map<string, TextureUploadDescriptor>;
+}): Promise<void> {
+	const sorted = sortByDepth({
+		// Paths come from the timeline's order, so textures survive a new depth order.
+		items: nodes.map((node, index) => ({ node, path: `${path}:${index}` })),
+		orderOf: depthOrderOf,
+	});
+	for (const entry of sorted) {
+		await collectNode({
+			node: entry.node,
+			renderer,
+			path: entry.path,
+			items,
+			textures,
+		});
+	}
+}
+
+async function collectGroupNode({
+	node,
+	renderer,
+	path,
+	items,
+	textures,
+}: {
+	node: GroupNode;
+	renderer: CanvasRenderer;
+	path: string;
+	items: FrameItemDescriptor[];
+	textures: Map<string, TextureUploadDescriptor>;
+}): Promise<void> {
+	const { resolved, params } = node;
+	if (!resolved) return;
+
+	const collect = async (nodes: readonly AnyBaseNode[], name: string) => {
+		const inside: FrameItemDescriptor[] = [];
+		await collectNodes({
+			nodes,
+			renderer,
+			path: `${path}:${name}`,
+			items: inside,
+			textures,
+		});
+		return inside;
+	};
+	const { matte } = params;
+	const content = {
+		items: await collect(params.content, "content"),
+		matte: matte
+			? {
+					items: await collect(matte.nodes, "matte"),
+					inverted: matte.isInverted,
+				}
+			: null,
+	};
+	pushVisualLayer({
+		node,
+		renderer,
+		path,
+		items,
+		textures,
+		picture: { textureId: "", content },
+		// The picture is the whole canvas, seen from the group's pivot.
+		pictureRect: {
+			x: -params.pivot.x,
+			y: -params.pivot.y,
+			width: renderer.width,
+			height: renderer.height,
+		},
+		box: params.box,
+	});
+}
+
 async function collectNode({
 	node,
 	renderer,
@@ -82,15 +187,12 @@ async function collectNode({
 	textures: Map<string, TextureUploadDescriptor>;
 }): Promise<void> {
 	if (node instanceof RootNode) {
-		for (let index = 0; index < node.children.length; index++) {
-			await collectNode({
-				node: node.children[index],
-				renderer,
-				path: `${path}:${index}`,
-				items,
-				textures,
-			});
-		}
+		await collectNodes({ nodes: node.children, renderer, path, items, textures });
+		return;
+	}
+
+	if (node instanceof GroupNode) {
+		await collectGroupNode({ node, renderer, path, items, textures });
 		return;
 	}
 
@@ -257,51 +359,88 @@ async function collectVisualSourceNode({
 		height: sourceHeight,
 	});
 
-	const transform = computeVisualTransform({
+	const rect = { x: 0, y: 0, ...size };
+	pushVisualLayer({
+		node,
 		renderer,
-		pose: node.resolved.transform,
-		size,
+		path,
+		items,
+		textures,
+		picture: { textureId },
+		pictureRect: rect,
+		box: rect,
 	});
+}
+
+/** Adds a layer with its mask, effects and motion blur, wherever its picture comes from. */
+function pushVisualLayer({
+	node,
+	renderer,
+	path,
+	items,
+	textures,
+	picture,
+	pictureRect,
+	box,
+}: {
+	node: VideoNode | ImageNode | StickerNode | GraphicNode | GroupNode;
+	renderer: CanvasRenderer;
+	path: string;
+	items: FrameItemDescriptor[];
+	textures: Map<string, TextureUploadDescriptor>;
+	picture: Pick<LayerItemDescriptor, "textureId" | "content">;
+	/** What the picture covers, before the layer's own scale. */
+	pictureRect: LayerRect;
+	/** What the layer covers, for its mask. */
+	box: LayerRect;
+}) {
+	const { resolved } = node;
+	if (!resolved) return;
+
 	const canvasMotionBlur = buildCanvasMotionBlur({
 		renderer,
-		resolved: node.resolved,
+		resolved,
 		stage: "layer",
 	});
 	const { mask, strokeLayer } = buildMaskArtifacts({
 		node,
 		renderer,
 		path,
-		transform,
+		transform: placeRect({ renderer, pose: resolved.transform, rect: box }),
 		textures,
 	});
 
 	items.push({
 		type: "layer",
-		textureId,
-		transform,
-		opacity: node.resolved.opacity,
+		...picture,
+		transform: placeRect({
+			renderer,
+			pose: resolved.transform,
+			rect: pictureRect,
+		}),
+		opacity: resolved.opacity,
 		blendMode: node.params.blendMode ?? "normal",
-		effectPassGroups: node.resolved.effectPasses,
+		effectPassGroups: resolved.effectPasses,
 		mask,
-		afterMaskPassGroups: node.resolved.afterMaskPasses,
+		afterMaskPassGroups: resolved.afterMaskPasses,
 		motionBlur:
-			mask || usesChromaKey({ passes: node.resolved.effectPasses })
+			mask || usesChromaKey({ passes: resolved.effectPasses })
 				? canvasMotionBlur
-				: node.resolved.motion
+				: resolved.motion
 					? {
 							stage: "source",
-							samples: node.resolved.motion.map((pose) =>
-								computeVisualTransform({
-									renderer,
-									pose,
-									size,
-								}),
+							samples: resolved.motion.map((pose) =>
+								placeRect({ renderer, pose, rect: pictureRect }),
 							),
 						}
 					: undefined,
 	});
 	if (strokeLayer) {
-		items.push({ ...strokeLayer, motionBlur: canvasMotionBlur });
+		items.push({
+			...strokeLayer,
+			effectPassGroups: resolved.lensPasses,
+			motionBlur: canvasMotionBlur,
+		});
 	}
 }
 
@@ -323,6 +462,10 @@ function collectTextNode({
 	}
 
 	const textureId = `${path}:text`;
+	if (node.resolved.transform.plane) {
+		collectTextInDepth({ node, renderer, textureId, items, textures });
+		return;
+	}
 	const { width, height } = renderer;
 	// Text output is fully determined by node.params + node.resolved. Both are
 	// plain data we can stringify cheaply; the resolved measured layout is the
@@ -358,6 +501,101 @@ function collectTextNode({
 	});
 }
 
+const MAX_TEXT_TEXTURE_SIZE = 4096;
+
+/** Text seen in depth is drawn upright on its own texture, so nothing is cut off. */
+function collectTextInDepth({
+	node,
+	renderer,
+	textureId,
+	items,
+	textures,
+}: {
+	node: TextNode;
+	renderer: CanvasRenderer;
+	textureId: string;
+	items: FrameItemDescriptor[];
+	textures: Map<string, TextureUploadDescriptor>;
+}) {
+	const { resolved, params } = node;
+	const plane = resolved?.transform.plane;
+	if (!resolved || !plane) return;
+
+	const { visualRect, scaledFontSize } = resolved.measuredText;
+	const { stroke, shadow } = resolveTextOutlineShadow({
+		params: params.params,
+		scaledFontSize,
+	});
+	const margin =
+		Math.ceil(
+			(stroke ? stroke.width * 2 : 0) +
+				(shadow
+					? shadow.blur * 2 +
+						Math.max(Math.abs(shadow.offsetX), Math.abs(shadow.offsetY))
+					: 0),
+		) + 2;
+	const rect = {
+		x: visualRect.left + visualRect.width / 2,
+		y: visualRect.top + visualRect.height / 2,
+		width: visualRect.width + margin * 2,
+		height: visualRect.height + margin * 2,
+	};
+	// Steps of two, so text the camera moves towards isn't redrawn on every frame.
+	const closeness = Math.max(
+		Math.abs(plane.scale.x),
+		Math.abs(plane.scale.y),
+		Math.abs(resolved.transform.scaleX),
+		Math.abs(resolved.transform.scaleY),
+	);
+	const scale = Math.min(
+		2 ** Math.ceil(Math.log2(Math.max(1, closeness))),
+		MAX_TEXT_TEXTURE_SIZE / Math.max(rect.width, rect.height),
+	);
+	const width = Math.max(1, Math.round(rect.width * scale));
+	const height = Math.max(1, Math.round(rect.height * scale));
+	const { textColor, backgroundColor, measuredText } = resolved;
+	textures.set(textureId, {
+		kind: "rendered",
+		id: textureId,
+		contentHash: `text-in-depth:${width}x${height}:${JSON.stringify({
+			params: params.params,
+			textColor,
+			backgroundColor,
+			measuredText,
+		})}`,
+		width,
+		height,
+		draw: (ctx) => {
+			renderTextToContext({
+				node,
+				ctx,
+				origin: {
+					x: (rect.width / 2 - rect.x) * scale,
+					y: (rect.height / 2 - rect.y) * scale,
+				},
+				scale,
+			});
+		},
+	});
+	items.push({
+		type: "layer",
+		textureId,
+		transform: placeRect({ renderer, pose: resolved.transform, rect }),
+		opacity: resolved.opacity,
+		blendMode: params.blendMode ?? "normal",
+		effectPassGroups: resolved.effectPasses,
+		mask: null,
+		motionBlur: resolved.motion
+			? {
+					stage: "source",
+					samples: resolved.motion.map((pose) =>
+						placeRect({ renderer, pose, rect }),
+					),
+				}
+			: undefined,
+	});
+}
+
 /** Motion blur for a layer whose texture already covers the whole canvas. */
 function buildCanvasMotionBlur({
 	renderer,
@@ -365,14 +603,27 @@ function buildCanvasMotionBlur({
 	stage,
 }: {
 	renderer: CanvasRenderer;
-	resolved: { transform: Transform; motion: Transform[] | null };
+	resolved: { transform: PlacedTransform; motion: PlacedTransform[] | null };
 	stage: MotionBlurDescriptor["stage"];
 }): MotionBlurDescriptor | undefined {
 	if (!resolved.motion) return undefined;
 	return {
 		stage,
 		samples: resolved.motion.map((pose) =>
-			canvasQuadForPose({ base: resolved.transform, pose, canvas: renderer }),
+			resolved.transform.plane || pose.plane
+				? {
+						...fullCanvasTransform(renderer),
+						matrix: canvasToCanvasTexture({
+							base: resolved.transform,
+							pose,
+							canvas: renderer,
+						}),
+					}
+				: canvasQuadForPose({
+						base: resolved.transform,
+						pose,
+						canvas: renderer,
+					}),
 		),
 	};
 }
@@ -384,29 +635,42 @@ function usesChromaKey({ passes }: { passes: EffectPass[][] }): boolean {
 	);
 }
 
-function computeVisualTransform({
+/** Puts a part of a layer on the canvas. `rect` is measured before the layer's own scale. */
+function placeRect({
 	renderer,
 	pose,
-	size,
+	rect,
 }: {
 	renderer: CanvasRenderer;
-	pose: Transform;
-	/** Layer size before its own scale. */
-	size: { width: number; height: number };
+	pose: PlacedTransform;
+	rect: LayerRect;
 }): QuadTransformDescriptor {
-	const scaledWidth = size.width * pose.scaleX;
-	const scaledHeight = size.height * pose.scaleY;
-	const absWidth = Math.abs(scaledWidth);
-	const absHeight = Math.abs(scaledHeight);
+	const { scale } = pose.plane ?? {
+		scale: { x: pose.scaleX, y: pose.scaleY },
+	};
+	const radians = (pose.rotate * Math.PI) / 180;
+	const x = rect.x * scale.x;
+	const y = rect.y * scale.y;
 
 	return {
-		centerX: renderer.width / 2 + pose.position.x,
-		centerY: renderer.height / 2 + pose.position.y,
-		width: absWidth,
-		height: absHeight,
+		centerX:
+			renderer.width / 2 +
+			pose.position.x +
+			x * Math.cos(radians) -
+			y * Math.sin(radians),
+		centerY:
+			renderer.height / 2 +
+			pose.position.y +
+			x * Math.sin(radians) +
+			y * Math.cos(radians),
+		width: Math.abs(rect.width * scale.x),
+		height: Math.abs(rect.height * scale.y),
 		rotationDegrees: pose.rotate,
-		flipX: scaledWidth < 0,
-		flipY: scaledHeight < 0,
+		flipX: scale.x < 0,
+		flipY: scale.y < 0,
+		...(pose.plane && {
+			matrix: canvasToTexture({ pose, rect, canvas: renderer }),
+		}),
 	};
 }
 
@@ -431,7 +695,7 @@ function buildMaskArtifacts({
 	transform,
 	textures,
 }: {
-	node: VideoNode | ImageNode | StickerNode | GraphicNode;
+	node: VideoNode | ImageNode | StickerNode | GraphicNode | GroupNode;
 	renderer: CanvasRenderer;
 	path: string;
 	transform: QuadTransformDescriptor;
@@ -463,8 +727,16 @@ function buildMaskArtifacts({
 	const feather = body.kind === "drawWithFeather" ? 0 : mask.params.feather;
 
 	const maskTextureId = `${path}:mask`;
-	const { width: canvasWidth, height: canvasHeight } = renderer;
-	const maskContentHash = `mask:${mask.type}:${JSON.stringify(mask.params)}:${transformHash(transform)}:${canvasWidth}x${canvasHeight}:body=${body.kind}:fastPath=${usesOpaqueFastPath}`;
+	// In depth, the engine puts the mask in perspective instead of the canvas.
+	const isInDepth = transform.matrix !== undefined;
+	const { width: canvasWidth, height: canvasHeight } = isInDepth
+		? {
+				width: Math.max(1, Math.round(transform.width)),
+				height: Math.max(1, Math.round(transform.height)),
+			}
+		: renderer;
+	const placement = isInDepth ? "in-depth" : transformHash(transform);
+	const maskContentHash = `mask:${mask.type}:${JSON.stringify(mask.params)}:${placement}:${canvasWidth}x${canvasHeight}:body=${body.kind}:fastPath=${usesOpaqueFastPath}`;
 	const drawMask: TextureCanvasDrawFn = (ctx) => {
 		const { canvas: elementMaskCanvas, context: elementMaskCtx } =
 			createCanvasSurface({
@@ -512,7 +784,8 @@ function buildMaskArtifacts({
 				break;
 		}
 
-		drawTransformedCanvas({ ctx, source: elementMaskCanvas, transform });
+		if (isInDepth) ctx.drawImage(elementMaskCanvas, 0, 0);
+		else drawTransformedCanvas({ ctx, source: elementMaskCanvas, transform });
 	};
 	textures.set(maskTextureId, {
 		kind: "rendered",
@@ -528,7 +801,7 @@ function buildMaskArtifacts({
 	let strokeLayer: LayerItemDescriptor | null = null;
 	if (hasStroke && stroke) {
 		const strokeTextureId = `${path}:mask-stroke`;
-		const strokeContentHash = `stroke:${mask.type}:${JSON.stringify(mask.params)}:${transformHash(transform)}:${canvasWidth}x${canvasHeight}:stroke=${stroke.kind}`;
+		const strokeContentHash = `stroke:${mask.type}:${JSON.stringify(mask.params)}:${placement}:${canvasWidth}x${canvasHeight}:stroke=${stroke.kind}`;
 		const drawStroke: TextureCanvasDrawFn = (ctx) => {
 			const { canvas: strokeCanvas, context: strokeCtx } = createCanvasSurface({
 				width: Math.round(transform.width),
@@ -557,7 +830,8 @@ function buildMaskArtifacts({
 				}
 			}
 
-			drawTransformedCanvas({ ctx, source: strokeCanvas, transform });
+			if (isInDepth) ctx.drawImage(strokeCanvas, 0, 0);
+			else drawTransformedCanvas({ ctx, source: strokeCanvas, transform });
 		};
 		textures.set(strokeTextureId, {
 			kind: "rendered",
@@ -570,7 +844,7 @@ function buildMaskArtifacts({
 		strokeLayer = {
 			type: "layer",
 			textureId: strokeTextureId,
-			transform: fullCanvasTransform(renderer),
+			transform: isInDepth ? transform : fullCanvasTransform(renderer),
 			opacity: 1,
 			blendMode: "normal",
 			effectPassGroups: [],
@@ -583,6 +857,7 @@ function buildMaskArtifacts({
 			textureId: maskTextureId,
 			feather,
 			inverted: mask.params.inverted,
+			...(isInDepth && { transform }),
 		},
 		strokeLayer,
 	};

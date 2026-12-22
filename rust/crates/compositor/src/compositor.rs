@@ -9,7 +9,7 @@ use crate::{
     BlendMode,
     frame::{
         EffectPassDescriptor, EffectUniformValueDescriptor, FrameDescriptor, FrameItemDescriptor,
-        LayerDescriptor, MotionBlurStage, QuadTransformDescriptor,
+        LayerContentDescriptor, LayerDescriptor, MotionBlurStage, QuadTransformDescriptor,
     },
     texture_pool::TexturePool,
     texture_store::TextureStore,
@@ -56,13 +56,9 @@ pub enum CompositorError {
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct LayerUniformBuffer {
     resolution: [f32; 2],
-    center: [f32; 2],
-    size: [f32; 2],
-    rotation_radians: f32,
     opacity: f32,
-    flip_x: f32,
-    flip_y: f32,
-    _padding: [f32; 2], // WebGL requires uniform buffer sizes to be multiples of 16 bytes (40 → 48)
+    _padding: f32,
+    canvas_to_texture: [[f32; 4]; 3],
 }
 
 #[repr(C)]
@@ -71,8 +67,8 @@ struct MotionBlurUniformBuffer {
     resolution: [f32; 2],
     count: f32,
     opacity: f32,
-    /// Two vec4s per sample: center + size, then rotation + flips.
-    samples: [[f32; 8]; MAX_MOTION_SAMPLES],
+    /// Each sample's canvas-to-texture matrix.
+    samples: [[[f32; 4]; 3]; MAX_MOTION_SAMPLES],
 }
 
 #[repr(C)]
@@ -355,40 +351,13 @@ impl Compositor {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("compositor-frame-encoder"),
                 });
-        let mut scene = self.create_cleared_texture(
+        let scene = self.render_items(
             context,
             &mut encoder,
-            frame.width,
-            frame.height,
+            frame,
+            &frame.items,
             frame.clear.color,
-        );
-
-        for item in &frame.items {
-            match item {
-                FrameItemDescriptor::Layer(layer) => {
-                    let layer_texture = self.render_layer(context, &mut encoder, frame, layer)?;
-                    scene = self.blend_texture(
-                        context,
-                        &mut encoder,
-                        &scene,
-                        &layer_texture,
-                        layer.blend_mode,
-                        frame.width,
-                        frame.height,
-                    )?;
-                }
-                FrameItemDescriptor::SceneEffect { effect_pass_groups } => {
-                    scene = self.apply_effect_groups(
-                        context,
-                        &mut encoder,
-                        &scene,
-                        frame.width,
-                        frame.height,
-                        effect_pass_groups,
-                    )?;
-                }
-            }
-        }
+        )?;
 
         context.queue().submit([encoder.finish()]);
         Ok(scene)
@@ -411,40 +380,13 @@ impl Compositor {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("compositor-frame-encoder"),
                 });
-        let mut scene = self.create_cleared_texture(
+        let scene = self.render_items(
             context,
             &mut encoder,
-            frame.width,
-            frame.height,
+            frame,
+            &frame.items,
             frame.clear.color,
-        );
-
-        for item in &frame.items {
-            match item {
-                FrameItemDescriptor::Layer(layer) => {
-                    let layer_texture = self.render_layer(context, &mut encoder, frame, layer)?;
-                    scene = self.blend_texture(
-                        context,
-                        &mut encoder,
-                        &scene,
-                        &layer_texture,
-                        layer.blend_mode,
-                        frame.width,
-                        frame.height,
-                    )?;
-                }
-                FrameItemDescriptor::SceneEffect { effect_pass_groups } => {
-                    scene = self.apply_effect_groups(
-                        context,
-                        &mut encoder,
-                        &scene,
-                        frame.width,
-                        frame.height,
-                        effect_pass_groups,
-                    )?;
-                }
-            }
-        }
+        )?;
 
         context.encode_texture_blit_to_view(
             &mut encoder,
@@ -457,6 +399,72 @@ impl Compositor {
         Ok(())
     }
 
+    /// Draws layers on top of each other, starting from a plain colour.
+    fn render_items(
+        &mut self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &FrameDescriptor,
+        items: &[FrameItemDescriptor],
+        clear_color: [f32; 4],
+    ) -> Result<wgpu::Texture, CompositorError> {
+        let mut scene =
+            self.create_cleared_texture(context, encoder, frame.width, frame.height, clear_color);
+
+        for item in items {
+            match item {
+                FrameItemDescriptor::Layer(layer) => {
+                    let layer_texture = self.render_layer(context, encoder, frame, layer)?;
+                    scene = self.blend_texture(
+                        context,
+                        encoder,
+                        &scene,
+                        &layer_texture,
+                        layer.blend_mode,
+                        frame.width,
+                        frame.height,
+                    )?;
+                }
+                FrameItemDescriptor::SceneEffect { effect_pass_groups } => {
+                    scene = self.apply_effect_groups(
+                        context,
+                        encoder,
+                        &scene,
+                        frame.width,
+                        frame.height,
+                        effect_pass_groups,
+                    )?;
+                }
+            }
+        }
+
+        Ok(scene)
+    }
+
+    /// Draws a group's layers on a see-through canvas, cut by its matte if it has one.
+    fn render_content(
+        &mut self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &FrameDescriptor,
+        content: &LayerContentDescriptor,
+    ) -> Result<wgpu::Texture, CompositorError> {
+        let picture = self.render_items(context, encoder, frame, &content.items, [0.0; 4])?;
+        let Some(matte) = &content.matte else {
+            return Ok(picture);
+        };
+        let shape = self.render_items(context, encoder, frame, &matte.items, [0.0; 4])?;
+        Ok(self.apply_mask(
+            context,
+            encoder,
+            &picture,
+            &shape,
+            matte.inverted,
+            frame.width,
+            frame.height,
+        ))
+    }
+
     fn render_layer(
         &mut self,
         context: &GpuContext,
@@ -464,11 +472,17 @@ impl Compositor {
         frame: &FrameDescriptor,
         layer: &LayerDescriptor,
     ) -> Result<wgpu::Texture, CompositorError> {
-        let source = self.textures.get(&layer.texture_id).ok_or_else(|| {
-            CompositorError::MissingTexture {
-                texture_id: layer.texture_id.clone(),
-            }
-        })?;
+        let source = match &layer.content {
+            Some(content) => self.render_content(context, encoder, frame, content)?,
+            None => self
+                .textures
+                .get(&layer.texture_id)
+                .ok_or_else(|| CompositorError::MissingTexture {
+                    texture_id: layer.texture_id.clone(),
+                })?
+                .texture()
+                .clone(),
+        };
 
         let motion_blur = layer
             .motion_blur
@@ -483,7 +497,7 @@ impl Compositor {
                 .render_motion_blur(
                     context,
                     encoder,
-                    source.texture(),
+                    &source,
                     &current,
                     frame,
                     &motion_blur.samples,
@@ -492,11 +506,12 @@ impl Compositor {
             _ => self.render_source_to_texture(
                 context,
                 encoder,
-                source.texture(),
+                &source,
                 &current,
                 frame.width,
                 frame.height,
-                layer,
+                &layer.transform,
+                layer.opacity,
             ),
         }
 
@@ -517,7 +532,26 @@ impl Compositor {
                     texture_id: mask.texture_id.clone(),
                 }
             })?;
-            let mask_source_texture = mask_source.texture().clone();
+            let mut mask_source_texture = mask_source.texture().clone();
+            if let Some(transform) = &mask.transform {
+                let placed = self.texture_pool.acquire(
+                    context,
+                    frame.width,
+                    frame.height,
+                    "compositor-placed-mask",
+                );
+                self.render_source_to_texture(
+                    context,
+                    encoder,
+                    &mask_source_texture,
+                    &placed,
+                    frame.width,
+                    frame.height,
+                    transform,
+                    1.0,
+                );
+                mask_source_texture = placed;
+            }
             let mask_texture = if mask.feather > 0.0 {
                 self.masks.apply_mask_feather_with_encoder(
                     context,
@@ -672,17 +706,14 @@ impl Compositor {
         target: &wgpu::Texture,
         width: u32,
         height: u32,
-        layer: &LayerDescriptor,
+        transform: &QuadTransformDescriptor,
+        opacity: f32,
     ) {
         let uniforms = LayerUniformBuffer {
             resolution: [width as f32, height as f32],
-            center: [layer.transform.center_x, layer.transform.center_y],
-            size: [layer.transform.width, layer.transform.height],
-            rotation_radians: layer.transform.rotation_degrees.to_radians(),
-            opacity: layer.opacity,
-            flip_x: if layer.transform.flip_x { 1.0 } else { 0.0 },
-            flip_y: if layer.transform.flip_y { 1.0 } else { 0.0 },
-            _padding: [0.0; 2],
+            opacity,
+            _padding: 0.0,
+            canvas_to_texture: transform.canvas_to_texture(),
         };
         self.draw_layer_quad(
             context,
@@ -708,19 +739,10 @@ impl Compositor {
             resolution: [frame.width as f32, frame.height as f32],
             count: samples.len().min(MAX_MOTION_SAMPLES) as f32,
             opacity,
-            samples: [[0.0; 8]; MAX_MOTION_SAMPLES],
+            samples: [[[0.0; 4]; 3]; MAX_MOTION_SAMPLES],
         };
         for (packed, sample) in uniforms.samples.iter_mut().zip(samples) {
-            *packed = [
-                sample.center_x,
-                sample.center_y,
-                sample.width,
-                sample.height,
-                sample.rotation_degrees.to_radians(),
-                if sample.flip_x { 1.0 } else { 0.0 },
-                if sample.flip_y { 1.0 } else { 0.0 },
-                0.0,
-            ];
+            *packed = sample.canvas_to_texture();
         }
         self.draw_layer_quad(
             context,

@@ -98,6 +98,14 @@ export const ACTIONS = {
 		description: "Paste the copied look onto selected elements",
 		category: "editing",
 	},
+	"group-selected": {
+		description: "Group selected elements",
+		category: "editing",
+	},
+	"ungroup-selected": {
+		description: "Ungroup selected groups",
+		category: "editing",
+	},
 	"toggle-snapping": {
 		description: "Toggle snapping",
 		category: "editing",
@@ -190,6 +198,8 @@ const ACTION_DEFAULT_SHORTCUTS = [
 	["paste-copied", ["ctrl+v"]],
 	["copy-style", ["ctrl+alt+c"]],
 	["paste-style", ["ctrl+alt+v"]],
+	["group-selected", ["ctrl+g"]],
+	["ungroup-selected", ["ctrl+shift+g"]],
 	["toggle-snapping", ["n"]],
 	["toggle-keyframes-selected", ["alt+k"]],
 	["previous-keyframe", ["alt+j"]],

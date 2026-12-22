@@ -5,7 +5,7 @@ import type { MediaAsset } from "@/media/types";
 import { generateUUID } from "@/utils/id";
 import { storageService } from "@/services/storage/service";
 import type { FrameRate } from "opencut-wasm";
-import { hasMediaId } from "@/timeline/element-utils";
+import { withoutMedia } from "@/groups/media";
 import { frameRatesEqual, getHighestImportedVideoFps } from "@/fps/utils";
 import { UpdateProjectSettingsCommand } from "@/commands/project";
 
@@ -62,27 +62,15 @@ export class AddMediaAssetCommand extends Command {
 					assets: currentAssets.filter((asset) => asset.id !== this.assetId),
 				});
 
-				const currentTracks = editor.scenes.getActiveScene().tracks;
-				const orphanedElements: Array<{ trackId: string; elementId: string }> =
-					[];
-
-				for (const track of [
-					...currentTracks.overlay,
-					currentTracks.main,
-					...currentTracks.audio,
-				]) {
-					for (const element of track.elements) {
-						if (hasMediaId(element) && element.mediaId === this.assetId) {
-							orphanedElements.push({
-								trackId: track.id,
-								elementId: element.id,
-							});
-						}
-					}
-				}
-
-				if (orphanedElements.length > 0) {
-					editor.timeline.deleteElements({ elements: orphanedElements });
+				const { tracks } = editor.scenes.getRootScene();
+				const remaining = withoutMedia({
+					tracks,
+					mediaId: this.assetId,
+					time: editor.playback.getCurrentTime(),
+				});
+				if (remaining !== tracks) {
+					editor.selection.clearSelection();
+					editor.timeline.updateRootTracks(remaining);
 				}
 
 				this.restoreProjectFpsAfterFailedSave({ editor });

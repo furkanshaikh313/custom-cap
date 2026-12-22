@@ -302,3 +302,30 @@ Original work; not compared with Alight Motion (see Phase 5).
   and stroke option, each style on text, photo, shape and masked photo, motion blur with a masked border,
   a wipe, and exports matching the preview. Not checked: borders on stickers or on a video clip.
 - The GPU engine changed: rebuild and copy the WASM package (see the build note above).
+
+### 2026-12-22: Phase 8, groups and camera
+Original work; not compared with Alight Motion (see Phase 5).
+- **Groups** (Ctrl+G, Ctrl+Shift+G, the clip menu or the Graphic tab): the layers become one clip that
+  moves, fades, trims, splits and takes effects and masks as one. Double-click to work inside, with a bar
+  above the timeline to step back out. Groups can hold groups, sound and cameras. Undo opens the group
+  the change was made in. While a group is open `scenes.getActiveScene()` is the group's timeline;
+  use `getRootScene()` for anything about the whole scene (`groups/`).
+- **Mask groups**: the group's "Top layer" setting shows the other layers inside its shape, or cuts it out.
+- **3D**: Depth, Tilt and Turn in the Transform tab, all with keyframes, in true perspective. Nearer
+  layers cover farther ones; effect layers keep their place in the track order. "Ignore camera" pins a
+  layer to the screen (`scene3d/`).
+- **Camera** (button under the preview): position, depth, angles, zoom, rotating around the scene, focus
+  blur and fog, all with keyframes except what it rotates around. A new camera changes nothing.
+- Limits: a group is one flat picture, cut at the canvas edge, also when it is turned or moved. Layers
+  do not cut through each other. Ungrouping drops the group's own effects, masks, opacity, 3D and keyframes
+  (a notice says so). Layers that follow another take its position, size and turn, but not its depth.
+  Effects work on the finished flat image, so they do not tilt with the layer. Bookmarks are off inside
+  groups. Handles for masks, pen points and typing on the canvas do not follow perspective.
+- Verified in the browser: grouping, nesting, ungrouping, splitting and trimming without a change in the
+  picture, both mask modes, undo across groups, group sound in an export to the right moment, removing
+  media used in a group, masks, text, strokes and motion blur in depth, dragging in depth, camera
+  keyframes, and an export matching the preview. Not checked: the size and turn handles in depth, stickers
+  in depth, and how fast many layers play.
+- Known, older problem: undoing the removal of a media file can leave the file unreadable, because it is
+  deleted from browser storage at once.
+- The GPU engine changed: rebuild and copy the WASM package (see the build note above).

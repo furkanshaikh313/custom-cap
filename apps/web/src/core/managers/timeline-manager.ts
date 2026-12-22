@@ -939,4 +939,12 @@ export class TimelineManager {
 		});
 		this.notify();
 	}
+
+	/** Replaces the whole scene's timeline, whichever group is open. */
+	updateRootTracks(newTracks: SceneTracks): void {
+		this.previewOverlay.clear();
+		this.previewTracks = null;
+		this.editor.scenes.updateRootTracks({ tracks: newTracks });
+		this.notify();
+	}
 }

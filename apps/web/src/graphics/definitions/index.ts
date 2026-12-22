@@ -1,5 +1,7 @@
 import { graphicsRegistry } from "../registry";
+import { CAMERA_GRAPHIC_ID, cameraGraphicDefinition } from "./camera";
 import { ellipseGraphicDefinition } from "./ellipse";
+import { GROUP_GRAPHIC_ID, groupGraphicDefinition } from "./group";
 import { NULL_GRAPHIC_ID, nullGraphicDefinition } from "./null";
 import { PATH_GRAPHIC_ID, pathGraphicDefinition } from "./path";
 import { polygonGraphicDefinition } from "./polygon";
@@ -13,6 +15,8 @@ const defaultGraphicDefinitions = [
 	starGraphicDefinition,
 	pathGraphicDefinition,
 	nullGraphicDefinition,
+	groupGraphicDefinition,
+	cameraGraphicDefinition,
 ];
 
 export function registerDefaultGraphics(): void {
@@ -28,6 +32,8 @@ export function registerDefaultGraphics(): void {
 }
 
 export {
+	CAMERA_GRAPHIC_ID,
+	GROUP_GRAPHIC_ID,
 	NULL_GRAPHIC_ID,
 	PATH_GRAPHIC_ID,
 	ellipseGraphicDefinition,

@@ -236,7 +236,7 @@ function FavouritesList() {
 
 /** Licenses of every library track in the project, ready to paste into a description. */
 function CreditsList() {
-	const tracks = useEditor((editor) => editor.scenes.getActiveScene()?.tracks);
+	const tracks = useEditor((editor) => editor.scenes.getRootScene().tracks);
 	const credits = useMemo(() => (tracks ? collectProjectCredits(tracks) : []), [tracks]);
 	const text = credits.map((c) => c.attribution).join("\n");
 

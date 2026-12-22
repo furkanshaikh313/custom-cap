@@ -22,6 +22,9 @@ import {
 import { resolveColorAtTime, resolveOpacityAtTime } from "@/animation/values";
 import { resolveTransformAtTime } from "@/rendering/animation-values";
 import type { Transform } from "@/rendering";
+import { placeLayer, type CameraLookup } from "@/scene3d/camera";
+import { lensPasses } from "@/scene3d/lens";
+import type { PlacedTransform } from "@/scene3d/projection";
 import { sampleMotion } from "@/motion-blur/sample";
 import { videoCache } from "@/services/video-cache/service";
 import { getRenderRange, resolveTransitionModulation } from "@/transitions/resolve";
@@ -40,6 +43,8 @@ import {
 	GraphicNode,
 	type ResolvedGraphicNodeState,
 } from "./nodes/graphic-node";
+import { GroupNode } from "./nodes/group-node";
+import { RootNode } from "./nodes/root-node";
 import { ImageNode, loadImageSource } from "./nodes/image-node";
 import { StickerNode, loadStickerSource } from "./nodes/sticker-node";
 import { TextNode, type ResolvedTextNodeState } from "./nodes/text-node";
@@ -53,6 +58,8 @@ import type {
 type ResolveContext = {
 	renderer: CanvasRenderer;
 	time: number;
+	/** The camera of the timeline the layers are on, if one is on screen. */
+	cameraAt: ReturnType<CameraLookup>;
 };
 
 export async function resolveRenderTree({
@@ -69,6 +76,10 @@ export async function resolveRenderTree({
 		context: {
 			renderer,
 			time,
+			cameraAt:
+				node instanceof RootNode
+					? (node.params.cameraLookup?.(time) ?? null)
+					: null,
 		},
 	});
 }
@@ -88,6 +99,8 @@ async function resolveNode({
 		node.resolved = await resolveStickerNode({ node, context });
 	} else if (node instanceof GraphicNode) {
 		node.resolved = resolveGraphicNode({ node, context });
+	} else if (node instanceof GroupNode) {
+		node.resolved = await resolveGroupNode({ node, context });
 	} else if (node instanceof TextNode) {
 		node.resolved = resolveTextNode({ node, context });
 	} else if (node instanceof BlurBackgroundNode) {
@@ -188,6 +201,7 @@ function resolveVisualState({
 	sourceWidth,
 	sourceHeight,
 	sourceScale,
+	offset,
 }: {
 	params: VisualNodeParams;
 	context: ResolveContext;
@@ -195,6 +209,8 @@ function resolveVisualState({
 	sourceHeight: number;
 	/** Canvas pixels per source pixel. Fits the source to the canvas by default. */
 	sourceScale?: number;
+	/** Middle of the picture from the layer's position, before its scale. */
+	offset?: { x: number; y: number };
 }): ResolvedVisualNodeState | null {
 	const clipTime = getActiveClipTime({ params, time: context.time });
 	if (clipTime === null) {
@@ -234,17 +250,24 @@ function resolveVisualState({
 	const transformAt = (requestedTime: number) => {
 		// Outside the clip there is nothing to blur into.
 		const time = Math.max(range.start, Math.min(range.end - 1, requestedTime));
-		return applyMoveEffects({
-			transform: resolveVisualTransform({ params, time, context }),
-			effects: params.effects,
-			animations: params.animations,
-			localTime: getElementLocalTime({
-				timelineTime: time,
-				elementStartTime: params.timeOffset,
-				elementDuration: params.duration,
+		const timeInClip = getElementLocalTime({
+			timelineTime: time,
+			elementStartTime: params.timeOffset,
+			elementDuration: params.duration,
+		});
+		return placeLayer({
+			pose: applyMoveEffects({
+				transform: resolveVisualTransform({ params, time, context }),
+				effects: params.effects,
+				animations: params.animations,
+				localTime: timeInClip,
+				canvas,
+				size,
 			}),
+			depth: params.depthAt(timeInClip),
+			camera: context.cameraAt?.(time) ?? null,
+			isFixed: params.isFixedToScreen,
 			canvas,
-			size,
 		});
 	};
 	const transform = transformAt(context.time);
@@ -255,6 +278,7 @@ function resolveVisualState({
 	const effectWidth = Math.round(Math.abs(size.width * transform.scaleX));
 	const effectHeight = Math.round(Math.abs(size.height * transform.scaleY));
 
+	const space = layerSpace({ canvas, transform, size, offset });
 	const isAfterMask = (effect: Effect) =>
 		effectsRegistry.get(effect.type).afterMask === true;
 	const passesFor = (effects: Effect[] | undefined) =>
@@ -264,7 +288,7 @@ function resolveVisualState({
 			localTime,
 			width: effectWidth,
 			height: effectHeight,
-			space: layerSpace({ canvas, transform, size }),
+			space,
 		});
 	// Without a mask every effect keeps its place in the list.
 	const isMasked = (params.masks?.length ?? 0) > 0;
@@ -282,6 +306,8 @@ function resolveVisualState({
 			modulation.effectPasses,
 		);
 	}
+	const lens = resolveLensPasses({ transform, space, context });
+	(isMasked ? afterMaskPasses : effectPasses).push(...lens);
 
 	return {
 		localTime,
@@ -290,12 +316,33 @@ function resolveVisualState({
 		opacity,
 		effectPasses,
 		afterMaskPasses,
+		lensPasses: lens,
 		motion: sampleMotion({
 			poseAt: (offset) => transformAt(context.time + offset),
 			shutter: getShutterTicks({ motionBlur: params.motionBlur, context }),
 			size,
 		}),
 	};
+}
+
+function resolveLensPasses({
+	transform,
+	space,
+	context,
+}: {
+	transform: PlacedTransform;
+	space: EffectSpace;
+	context: ResolveContext;
+}): EffectPass[][] {
+	const camera = context.cameraAt?.(context.time);
+	return camera && transform.plane
+		? lensPasses({
+				camera,
+				plane: transform.plane,
+				canvas: { width: space.canvas.width, height: space.canvas.height },
+				space,
+			})
+		: [];
 }
 
 function getShutterTicks({
@@ -507,6 +554,41 @@ function resolveGraphicNode({
 	return { ...visualState, resolvedParams };
 }
 
+async function resolveGroupNode({
+	node,
+	context,
+}: {
+	node: GroupNode;
+	context: ResolveContext;
+}): Promise<ResolvedVisualNodeState | null> {
+	const { params } = node;
+	const clipTime = getActiveClipTime({ params, time: context.time });
+	if (clipTime === null) return null;
+	const visualState = resolveVisualState({
+		params,
+		context,
+		sourceWidth: params.box.width,
+		sourceHeight: params.box.height,
+		sourceScale: 1,
+		offset: params.box,
+	});
+	if (!visualState) return null;
+
+	// The layers inside run on the group's own time, with their own camera.
+	const time = params.trimStart + clipTime;
+	const inside = {
+		renderer: context.renderer,
+		time,
+		cameraAt: params.cameraLookup(time),
+	};
+	await Promise.all(
+		[...params.content, ...(params.matte?.nodes ?? [])].map((child) =>
+			resolveNode({ node: child, context: inside }),
+		),
+	);
+	return visualState;
+}
+
 function resolveTextNode({
 	node,
 	context,
@@ -539,22 +621,37 @@ function resolveTextNode({
 	const { visualRect } = measuredText;
 	const transformAt = (time: number) => {
 		const clamped = Math.max(startTime, Math.min(startTime + duration - 1, time));
-		return applyMoveEffects({
-			transform:
-				node.params.worldTransformAt?.(clamped) ??
-				resolveTransformAtTime({
-					baseTransform: node.params.transform,
-					animations: node.params.animations,
-					localTime: clamped - startTime,
-				}),
-			effects: node.params.effects,
-			animations: node.params.animations,
-			localTime: clamped - startTime,
+		return placeLayer({
+			pose: applyMoveEffects({
+				transform:
+					node.params.worldTransformAt?.(clamped) ??
+					resolveTransformAtTime({
+						baseTransform: node.params.transform,
+						animations: node.params.animations,
+						localTime: clamped - startTime,
+					}),
+				effects: node.params.effects,
+				animations: node.params.animations,
+				localTime: clamped - startTime,
+				canvas,
+				size: visualRect,
+			}),
+			depth: node.params.depthAt(clamped - startTime),
+			camera: context.cameraAt?.(clamped) ?? null,
+			isFixed: node.params.isFixedToScreen,
 			canvas,
-			size: visualRect,
 		});
 	};
 	const transform = transformAt(context.time);
+	const space = layerSpace({
+		canvas,
+		transform,
+		size: visualRect,
+		offset: {
+			x: visualRect.left + visualRect.width / 2,
+			y: visualRect.top + visualRect.height / 2,
+		},
+	});
 
 	return {
 		transform,
@@ -586,22 +683,17 @@ function resolveTextNode({
 			propertyPath: "background.color",
 			localTime,
 		}),
-		effectPasses: resolveEffectPassGroups({
-			effects: node.params.effects,
-			animations: node.params.animations,
-			localTime,
-			width: context.renderer.width,
-			height: context.renderer.height,
-			space: layerSpace({
-				canvas,
-				transform,
-				size: visualRect,
-				offset: {
-					x: visualRect.left + visualRect.width / 2,
-					y: visualRect.top + visualRect.height / 2,
-				},
+		effectPasses: [
+			...resolveEffectPassGroups({
+				effects: node.params.effects,
+				animations: node.params.animations,
+				localTime,
+				width: context.renderer.width,
+				height: context.renderer.height,
+				space,
 			}),
-		}),
+			...resolveLensPasses({ transform, space, context }),
+		],
 		measuredText,
 	};
 }

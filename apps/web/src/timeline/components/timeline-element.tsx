@@ -2,6 +2,8 @@
 
 import { createContext, useContext } from "react";
 import { useEditor } from "@/editor/use-editor";
+import { openGroup } from "@/groups/navigation";
+import { isGroup } from "@/groups/tree";
 import { useAssetsPanelStore } from "@/components/editor/panels/assets/assets-panel-store";
 import { AudioWaveform, WAVEFORM_GAIN_SAMPLE_COUNT } from "./audio-waveform";
 import { AudioVolumeLine } from "./audio-volume-line";
@@ -69,6 +71,7 @@ import {
 	Delete02Icon,
 	Copy01Icon,
 	PaintBrush01Icon,
+	Layers01Icon,
 	ViewIcon,
 	ViewOffSlashIcon,
 	VolumeHighIcon,
@@ -475,6 +478,7 @@ export function TimelineElement({
 					</ActionMenuItem>
 					<CopyMenuItem />
 					{isVisualElement(element) && <StyleMenuItems />}
+					{element.type !== "audio" && <GroupMenuItems element={element} />}
 					{selectedElements.length === 1 && (
 						<ActionMenuItem
 							action="duplicate-selected"
@@ -593,6 +597,7 @@ function ElementInner({
 	}) => void;
 	isDropTarget?: boolean;
 }) {
+	const editor = useEditor();
 	const visibleElement = displayElement ?? element;
 	const isReducedOpacity =
 		(canElementBeHidden(visibleElement) && visibleElement.hidden) ||
@@ -626,6 +631,9 @@ function ElementInner({
 						tabIndex={-1}
 						className="absolute inset-0 size-full flex flex-col"
 						onClick={(event) => onElementClick({ event, element })}
+						onDoubleClick={() => {
+							if (isGroup(element)) openGroup({ editor, elementId: element.id });
+						}}
 						onMouseDown={(event) => onElementMouseDown({ event, element })}
 					>
 						<div
@@ -1346,6 +1354,39 @@ function KeyframeContextMenuItems() {
 			>
 				Delete
 			</ActionMenuItem>
+		</>
+	);
+}
+
+function GroupMenuItems({ element }: { element: TimelineElementType }) {
+	const editor = useEditor();
+	return (
+		<>
+			<ActionMenuItem
+				action="group-selected"
+				icon={<HugeiconsIcon icon={Layers01Icon} />}
+			>
+				Group
+			</ActionMenuItem>
+			{isGroup(element) && (
+				<>
+					<ContextMenuItem
+						icon={<HugeiconsIcon icon={Layers01Icon} />}
+						onClick={(event: React.MouseEvent) => {
+							event.stopPropagation();
+							openGroup({ editor, elementId: element.id });
+						}}
+					>
+						Open group
+					</ContextMenuItem>
+					<ActionMenuItem
+						action="ungroup-selected"
+						icon={<HugeiconsIcon icon={Layers01Icon} />}
+					>
+						Ungroup
+					</ActionMenuItem>
+				</>
+			)}
 		</>
 	);
 }

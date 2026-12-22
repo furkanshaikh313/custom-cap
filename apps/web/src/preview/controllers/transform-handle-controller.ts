@@ -23,8 +23,8 @@ import {
 } from "@/animation";
 import type { ElementAnimations } from "@/animation/types";
 import type { ParamValues } from "@/params";
+import { createCanvasConverter } from "@/scene3d/converter";
 import {
-	createLinkConverter,
 	ownTransformAt,
 	transformToParams,
 } from "@/linking/resolve";
@@ -571,10 +571,11 @@ export class TransformHandleController {
 		if (!isVisualElement(selectedWithBounds.element)) return null;
 
 		const time = this.deps.scene.getCurrentTime();
-		const { toWorld, toOwn } = createLinkConverter({
+		const { toWorld, toOwn } = createCanvasConverter({
 			element: selectedWithBounds.element,
 			time,
 			tracks: this.deps.scene.getTracks(),
+			canvas: this.deps.scene.getCanvasSize(),
 		});
 
 		return {

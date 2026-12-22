@@ -26,6 +26,7 @@ import { DEFAULTS } from "@/timeline/defaults";
 import type { MediaType } from "@/media/types";
 import { buildDefaultEffectInstance, effectsRegistry } from "@/effects";
 import { buildDefaultGraphicInstance, NULL_GRAPHIC_ID } from "@/graphics";
+import { collectElementsDeep } from "@/groups/tree";
 import type { ParamValues } from "@/params";
 import {
 	buildDefaultParamValues,
@@ -404,16 +405,14 @@ export function getElementFontFamilies({
 	tracks: SceneTracks;
 }): string[] {
 	const families = new Set<string>();
-	for (const track of [...tracks.overlay, tracks.main, ...tracks.audio]) {
-		for (const element of track.elements) {
-			if (element.type === "text" && typeof element.params.fontFamily === "string") {
-				families.add(element.params.fontFamily);
-			}
-			if ("masks" in element) {
-				for (const mask of element.masks ?? []) {
-					if (mask.type === "text" && mask.params.fontFamily) {
-						families.add(mask.params.fontFamily);
-					}
+	for (const element of collectElementsDeep(tracks)) {
+		if (element.type === "text" && typeof element.params.fontFamily === "string") {
+			families.add(element.params.fontFamily);
+		}
+		if ("masks" in element) {
+			for (const mask of element.masks ?? []) {
+				if (mask.type === "text" && mask.params.fontFamily) {
+					families.add(mask.params.fontFamily);
 				}
 			}
 		}

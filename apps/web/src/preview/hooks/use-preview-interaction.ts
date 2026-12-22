@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useState } from "react";
 import { useEditor } from "@/editor/use-editor";
+import { openGroup } from "@/groups/navigation";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
 import { useShiftKey } from "@/hooks/use-shift-key";
 import { usePreviewViewport } from "@/preview/components/preview-viewport";
@@ -36,6 +37,7 @@ export function usePreviewInteraction({
 			getCurrentTime: () => editor.playback.getCurrentTime(),
 			getMediaAssets: () => editor.media.getAssets(),
 			getCanvasSize: () => editor.project.getActive().settings.canvasSize,
+			openGroup: (elementId) => openGroup({ editor, elementId }),
 		},
 		selection: {
 			getSelected: () => editor.selection.getSelectedElements(),

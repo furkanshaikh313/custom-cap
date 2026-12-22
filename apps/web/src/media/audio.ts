@@ -1,3 +1,4 @@
+import { withGroupSound } from "@/groups/sound";
 import { getCleanedBuffer, readCleanupSettings } from "@/audio-tools/clip-cleanup";
 import type {
 	AudioElement,
@@ -103,7 +104,8 @@ export function collectAudibleCandidates({
 	tracks: SceneTracks;
 	mediaAssets: MediaAsset[];
 }): AudibleElementCandidate[] {
-	const allTracks = [...tracks.overlay, tracks.main, ...tracks.audio];
+	const { overlay, main, audio } = withGroupSound(tracks);
+	const allTracks = [...overlay, main, ...audio];
 	const mediaMap = new Map(mediaAssets.map((a) => [a.id, a]));
 	const candidates: AudibleElementCandidate[] = [];
 
@@ -525,7 +527,8 @@ export async function collectAudioMixSources({
 	tracks: SceneTracks;
 	mediaAssets: MediaAsset[];
 }): Promise<AudioMixSource[]> {
-	const orderedTracks = [...tracks.overlay, tracks.main, ...tracks.audio];
+	const { overlay, main, audio } = withGroupSound(tracks);
+	const orderedTracks = [...overlay, main, ...audio];
 	const audioMixSources: AudioMixSource[] = [];
 	const mediaMap = new Map<string, MediaAsset>(
 		mediaAssets.map((asset) => [asset.id, asset]),
@@ -588,7 +591,8 @@ export async function collectAudioClips({
 	tracks: SceneTracks;
 	mediaAssets: MediaAsset[];
 }): Promise<AudioClipSource[]> {
-	const orderedTracks = [...tracks.overlay, tracks.main, ...tracks.audio];
+	const { overlay, main, audio } = withGroupSound(tracks);
+	const orderedTracks = [...overlay, main, ...audio];
 	const clips: AudioClipSource[] = [];
 	const mediaMap = new Map<string, MediaAsset>(
 		mediaAssets.map((asset) => [asset.id, asset]),

@@ -1,6 +1,8 @@
 import type { EditorCore } from "@/core";
 import type { Command, CommandResult } from "@/commands";
 import type { EditorSelectionSnapshot } from "@/selection/editor-selection";
+import { openGroupPath } from "@/groups/navigation";
+import type { GroupPath } from "@/groups/tree";
 import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
 import type { SceneTracks } from "@/timeline/types";
 
@@ -8,6 +10,8 @@ interface CommandHistoryEntry {
 	command: Command;
 	previousSelection: EditorSelectionSnapshot;
 	selectionOverride?: EditorSelectionSnapshot;
+	/** The group that was open, since commands only know the open timeline. */
+	groupPath: GroupPath;
 }
 
 export class CommandManager {
@@ -23,6 +27,7 @@ export class CommandManager {
 			? (this.editor.scenes.getActiveSceneOrNull()?.tracks ?? null)
 			: null;
 		const previousSelection = this.getSelectionSnapshot();
+		const groupPath = this.editor.scenes.getGroupPath();
 		const result = command.execute();
 		this.applyRippleIfEnabled({ beforeTracks });
 		const selectionOverride = this.applySelectionOverride(result);
@@ -31,6 +36,7 @@ export class CommandManager {
 			command,
 			previousSelection,
 			selectionOverride,
+			groupPath,
 		});
 		this.redoStack = [];
 		return command;
@@ -40,6 +46,7 @@ export class CommandManager {
 		this.history.push({
 			command,
 			previousSelection: this.getSelectionSnapshot(),
+			groupPath: this.editor.scenes.getGroupPath(),
 		});
 		this.redoStack = [];
 	}
@@ -51,6 +58,7 @@ export class CommandManager {
 	undo(): void {
 		if (this.history.length === 0) return;
 		const entry = this.history.pop();
+		if (entry) openGroupPath({ editor: this.editor, path: entry.groupPath });
 		entry?.command.undo();
 		if (entry) {
 			// Only restore selection for commands that explicitly changed it.
@@ -73,6 +81,7 @@ export class CommandManager {
 		if (!entry) {
 			return;
 		}
+		openGroupPath({ editor: this.editor, path: entry.groupPath });
 
 		const beforeTracks = this.isRippleEnabled
 			? (this.editor.scenes.getActiveSceneOrNull()?.tracks ?? null)
@@ -87,6 +96,7 @@ export class CommandManager {
 			command: entry.command,
 			previousSelection,
 			selectionOverride,
+			groupPath: entry.groupPath,
 		});
 	}
 

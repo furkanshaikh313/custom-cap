@@ -13,6 +13,8 @@ export interface GraphicDefinition {
 	id: string;
 	name: string;
 	keywords: string[];
+	/** Made by its own command, so it isn't offered as a shape. */
+	isInternal?: boolean;
 	params: ParamDefinition[];
 	/** Size in shape units, for shapes that don't fill the standard square. */
 	getSize?(context: { params: ParamValues }): { width: number; height: number };

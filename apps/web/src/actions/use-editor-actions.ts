@@ -32,6 +32,7 @@ import {
 	toggleKeyframeGroup,
 } from "@/keyframes/group";
 import { getElementLocalTime } from "@/animation";
+import { groupSelection, ungroupSelection } from "@/groups/commands";
 
 export function useEditorActions() {
 	const editor = useEditor();
@@ -555,6 +556,14 @@ export function useEditorActions() {
 		() => {
 			editor.clipboard.pasteStyle();
 		},
+		undefined,
+	);
+
+	useActionHandler("group-selected", () => groupSelection({ editor }), undefined);
+
+	useActionHandler(
+		"ungroup-selected",
+		() => ungroupSelection({ editor }),
 		undefined,
 	);
 

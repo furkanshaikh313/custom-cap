@@ -8,7 +8,14 @@ import {
 } from "@/graphics";
 import { measureTextElement } from "@/text/measure-element";
 import { getElementLocalTime } from "@/animation";
-import { indexElements, worldTransformAt } from "@/linking/resolve";
+import { isGroup } from "@/groups/tree";
+import { worldTransformAt } from "@/linking/resolve";
+import {
+	createStage,
+	FIXED_TO_SCREEN_KEY,
+	isCamera,
+} from "@/scene3d/camera";
+import { sortByDepth } from "@/scene3d/projection";
 import type { Transform } from "@/rendering";
 
 export interface ElementBounds {
@@ -110,7 +117,7 @@ function getTransformedRectBounds({
  * glow) and mask-clipped regions are intentionally excluded — handles manipulate
  * the canonical element geometry, not visual effect output.
  */
-function getElementBounds({
+export function getElementBounds({
 	element,
 	canvasSize,
 	mediaAsset,
@@ -126,6 +133,7 @@ function getElementBounds({
 }): ElementBounds | null {
 	if (element.type === "audio" || element.type === "effect") return null;
 	if ("hidden" in element && element.hidden) return null;
+	if (isCamera(element)) return null;
 
 	const { width: canvasWidth, height: canvasHeight } = canvasSize;
 
@@ -147,6 +155,21 @@ function getElementBounds({
 			canvasHeight,
 			sourceWidth: element.intrinsicWidth ?? STICKER_INTRINSIC_SIZE_FALLBACK,
 			sourceHeight: element.intrinsicHeight ?? STICKER_INTRINSIC_SIZE_FALLBACK,
+			transform,
+		});
+	}
+
+	if (isGroup(element)) {
+		const { box, pivot } = element.group;
+		return getTransformedRectBounds({
+			canvasWidth,
+			canvasHeight,
+			rect: {
+				left: box.x - pivot.x - box.width / 2,
+				top: box.y - pivot.y - box.height / 2,
+				width: box.width,
+				height: box.height,
+			},
 			transform,
 		});
 	}
@@ -249,13 +272,13 @@ export function getVisibleElementsWithBounds({
 	mediaAssets: MediaAsset[];
 }): ElementWithBounds[] {
 	const mediaMap = new Map(mediaAssets.map((m) => [m.id, m]));
-	const index = indexElements({ tracks });
+	const stage = createStage({ tracks, time: currentTime, canvas: canvasSize });
 	const orderedTracks = [
 		...tracks.overlay.filter((track) => !("hidden" in track && track.hidden)),
 		...(!tracks.main.hidden ? [tracks.main] : []),
 	].reverse();
 
-	const result: ElementWithBounds[] = [];
+	const result: { item: ElementWithBounds; order: number | null }[] = [];
 
 	for (const track of orderedTracks) {
 		const elements = track.elements
@@ -281,23 +304,33 @@ export function getVisibleElementsWithBounds({
 				element.type === "video" || element.type === "image"
 					? mediaMap.get(element.mediaId)
 					: undefined;
+			const transform = stage.place(
+				element,
+				worldTransformAt({ element, time: currentTime, index: stage.index }),
+			);
+			// Behind the camera.
+			if (transform.plane && transform.plane.distance <= 0) continue;
 			const bounds = getElementBounds({
 				element,
 				canvasSize,
 				mediaAsset,
 				localTime,
-				transform: worldTransformAt({ element, time: currentTime, index }),
+				transform,
 			});
 			if (bounds) {
 				result.push({
-					trackId: track.id,
-					elementId: element.id,
-					element,
-					bounds,
+					item: { trackId: track.id, elementId: element.id, element, bounds },
+					order:
+						element.params[FIXED_TO_SCREEN_KEY] === true
+							? null
+							: (transform.plane?.order ?? 0),
 				});
 			}
 		}
 	}
 
-	return result;
+	// The same order as they are drawn in, so clicks pick the one in front.
+	return sortByDepth({ items: result, orderOf: ({ order }) => order }).map(
+		({ item }) => item,
+	);
 }

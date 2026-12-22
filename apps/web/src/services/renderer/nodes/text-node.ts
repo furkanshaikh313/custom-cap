@@ -7,6 +7,7 @@ import {
 	strokeMeasuredTextLayout,
 } from "@/text/primitives";
 import { resolveTextOutlineShadow } from "@/text/outline-shadow";
+import type { LayerDepth, PlacedTransform } from "@/scene3d/projection";
 import type { MeasuredTextElement } from "@/text/measure-element";
 
 export type TextNodeParams = TextElement & {
@@ -17,17 +18,19 @@ export type TextNodeParams = TextElement & {
 	canvasHeight: number;
 	textBaseline?: CanvasTextBaseline;
 	worldTransformAt?: (time: number) => Transform;
+	depthAt: (localTime: number) => LayerDepth;
+	isFixedToScreen: boolean;
 	motionBlur?: number;
 };
 
 export interface ResolvedTextNodeState {
-	transform: Transform;
+	transform: PlacedTransform;
 	opacity: number;
 	textColor: string;
 	backgroundColor: string;
 	effectPasses: EffectPass[][];
 	/** Poses to average for motion blur. Null when off or when the layer is still. */
-	motion: Transform[] | null;
+	motion: PlacedTransform[] | null;
 	measuredText: MeasuredTextElement;
 }
 
@@ -36,24 +39,36 @@ export class TextNode extends BaseNode<TextNodeParams, ResolvedTextNodeState> {}
 export function renderTextToContext({
 	node,
 	ctx,
+	origin,
+	scale,
 }: {
 	node: TextNode;
 	ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+	/** Draws the text upright on a canvas of its own, for text seen in depth. */
+	origin?: { x: number; y: number };
+	scale?: number;
 }): void {
 	const resolved = node.resolved;
 	if (!resolved) {
 		return;
 	}
 
-	const x = resolved.transform.position.x + node.params.canvasCenter.x;
-	const y = resolved.transform.position.y + node.params.canvasCenter.y;
+	const { transform } = resolved;
 	const baseline = node.params.textBaseline ?? "middle";
 
 	ctx.save();
-	ctx.translate(x, y);
-	ctx.scale(resolved.transform.scaleX, resolved.transform.scaleY);
-	if (resolved.transform.rotate) {
-		ctx.rotate((resolved.transform.rotate * Math.PI) / 180);
+	if (origin) {
+		ctx.translate(origin.x, origin.y);
+		ctx.scale(scale ?? 1, scale ?? 1);
+	} else {
+		ctx.translate(
+			transform.position.x + node.params.canvasCenter.x,
+			transform.position.y + node.params.canvasCenter.y,
+		);
+		ctx.scale(transform.scaleX, transform.scaleY);
+		if (transform.rotate) {
+			ctx.rotate((transform.rotate * Math.PI) / 180);
+		}
 	}
 
 	const { stroke, shadow } = resolveTextOutlineShadow({

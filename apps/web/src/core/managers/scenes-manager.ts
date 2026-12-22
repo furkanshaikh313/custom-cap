@@ -21,11 +21,15 @@ import {
 	ToggleBookmarkCommand,
 	UpdateBookmarkCommand,
 } from "@/commands/scene";
+import { replaceTracksAt, tracksAt, type GroupPath } from "@/groups/tree";
 import type { MediaTime } from "@/wasm";
 
 export class ScenesManager {
 	private active: TScene | null = null;
 	private list: TScene[] = [];
+	private groupPath: GroupPath = [];
+	/** The scene as seen from inside the open group. Null when no group is open. */
+	private inside: { root: TScene; scene: TScene } | null = null;
 	private listeners = new Set<() => void>();
 
 	constructor(private editor: EditorCore) {}
@@ -107,10 +111,12 @@ export class ScenesManager {
 		}
 
 		this.active = targetScene;
+		this.groupPath = [];
 		this.notify();
 	}
 
 	async toggleBookmark({ time }: { time: MediaTime }): Promise<void> {
+		if (this.groupPath.length > 0) return;
 		const command = new ToggleBookmarkCommand(time);
 		this.editor.command.execute({ command });
 	}
@@ -157,7 +163,7 @@ export class ScenesManager {
 	}
 
 	getBookmarkAtTime({ time }: { time: MediaTime }) {
-		const activeScene = this.active;
+		const activeScene = this.getActiveSceneOrNull();
 		const activeProject = this.editor.project.getActive();
 
 		if (!activeScene || !activeProject) return null;
@@ -185,6 +191,7 @@ export class ScenesManager {
 
 				this.list = ensuredScenes;
 				this.active = currentScene;
+				this.groupPath = [];
 				this.notify();
 			}
 		} catch (error) {
@@ -211,6 +218,7 @@ export class ScenesManager {
 
 		this.list = ensuredScenes;
 		this.active = currentScene || fallbackScene;
+		this.groupPath = [];
 		this.notify();
 
 		const hasAddedMainScene = ensuredScenes.length > scenes.length;
@@ -236,18 +244,59 @@ export class ScenesManager {
 	clearScenes(): void {
 		this.list = [];
 		this.active = null;
+		this.groupPath = [];
 		this.notify();
 	}
 
+	/**
+	 * The timeline being edited. With a group open that is the group's own
+	 * timeline, so everything that edits a scene also works inside groups.
+	 */
 	getActiveScene(): TScene {
+		const scene = this.getActiveSceneOrNull();
+		if (!scene) {
+			throw new Error("No active scene.");
+		}
+		return scene;
+	}
+
+	getActiveSceneOrNull(): TScene | null {
+		const root = this.active;
+		if (!root || this.groupPath.length === 0) return root;
+		if (this.inside?.root === root) return this.inside.scene;
+		const tracks = tracksAt({ tracks: root.tracks, path: this.groupPath });
+		// The group is gone, for example after undoing the grouping.
+		if (!tracks) {
+			this.groupPath = [];
+			return root;
+		}
+		const scene =
+			this.inside?.scene.tracks === tracks
+				? this.inside.scene
+				: // Bookmarks belong to the whole scene's timeline.
+					{ ...root, tracks, bookmarks: [] };
+		this.inside = { root, scene };
+		return scene;
+	}
+
+	/** The whole scene, whichever group is open. For exports, saving and thumbnails. */
+	getRootScene(): TScene {
 		if (!this.active) {
 			throw new Error("No active scene.");
 		}
 		return this.active;
 	}
 
-	getActiveSceneOrNull(): TScene | null {
-		return this.active;
+	/** The open groups, from the outside in. */
+	getGroupPath(): GroupPath {
+		return this.groupPath;
+	}
+
+	/** Use `openGroupPath` to step in and out; this only changes what is active. */
+	setGroupPath({ path }: { path: GroupPath }): void {
+		this.groupPath = path;
+		this.inside = null;
+		this.notify();
 	}
 
 	getScenes(): TScene[] {
@@ -263,6 +312,7 @@ export class ScenesManager {
 	}): void {
 		this.list = scenes;
 		const nextActiveSceneId = activeSceneId ?? this.active?.id ?? null;
+		if (nextActiveSceneId !== this.active?.id) this.groupPath = [];
 		this.active = nextActiveSceneId
 			? (scenes.find((scene) => scene.id === nextActiveSceneId) ?? null)
 			: null;
@@ -296,6 +346,20 @@ export class ScenesManager {
 	updateSceneTracks({ tracks }: { tracks: SceneTracks }): void {
 		if (!this.active) return;
 
+		// Makes sure the open group still exists.
+		this.getActiveSceneOrNull();
+		this.updateRootTracks({
+			tracks: replaceTracksAt({
+				tracks: this.active.tracks,
+				path: this.groupPath,
+				next: tracks,
+			}),
+		});
+	}
+
+	/** Replaces the whole scene's timeline, whichever group is open. */
+	updateRootTracks({ tracks }: { tracks: SceneTracks }): void {
+		if (!this.active) return;
 		const updatedScene: TScene = {
 			...this.active,
 			tracks,

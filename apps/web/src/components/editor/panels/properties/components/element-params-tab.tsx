@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { resolveAnimationPathValueAtTime } from "@/animation";
 import { Section, SectionContent, SectionFields } from "@/components/section";
 import { useElementPlayhead } from "@/components/editor/panels/properties/hooks/use-element-playhead";
@@ -25,11 +26,16 @@ export function ElementParamsTab({
 	trackId,
 	paramKeys,
 	sectionKey,
+	sectionTitle,
+	children,
 }: {
 	element: TimelineElement;
 	trackId: string;
 	paramKeys?: readonly string[];
 	sectionKey: string;
+	/** Heads the section, and keeps its params together whatever their prefix. */
+	sectionTitle?: string;
+	children?: ReactNode;
 }) {
 	const { localTime, isPlayheadWithinElementRange } = useElementPlayhead({
 		startTime: element.startTime,
@@ -42,7 +48,9 @@ export function ElementParamsTab({
 	const visibleParams = params.filter((param) =>
 		isParamVisible({ param, values: baseValues }),
 	);
-	const groups = groupParamsBySection({ params: visibleParams, sectionKey });
+	const groups = sectionTitle
+		? [{ key: sectionTitle, params: visibleParams }]
+		: groupParamsBySection({ params: visibleParams, sectionKey });
 
 	return (
 		<Section sectionKey={`${element.id}:${sectionKey}`}>
@@ -57,9 +65,10 @@ export function ElementParamsTab({
 							baseValues={baseValues}
 							localTime={localTime}
 							isPlayheadWithinElementRange={isPlayheadWithinElementRange}
-							showHeader={groups.length > 1}
+							showHeader={sectionTitle !== undefined || groups.length > 1}
 						/>
 					))}
+					{children}
 				</SectionFields>
 			</SectionContent>
 		</Section>

@@ -8,10 +8,8 @@ struct VertexOutput {
 const MAX_SAMPLES: u32 = 64u;
 
 struct MotionSample {
-    // center.xy, size.xy
-    placement: vec4f,
-    // rotation_radians, flip_x, flip_y, unused
-    orientation: vec4f,
+    // Rows of the matrix from a canvas pixel to a place on the texture.
+    canvas_to_texture: array<vec4f, 3>,
 }
 
 struct MotionBlurUniforms {
@@ -27,26 +25,23 @@ struct MotionBlurUniforms {
 
 @fragment
 fn fragment_main(input: VertexOutput) -> @location(0) vec4f {
-    let pixel = input.tex_coord * uniforms.resolution;
+    let pixel = vec3f(input.tex_coord * uniforms.resolution, 1.0);
     let count = min(u32(uniforms.count), MAX_SAMPLES);
     var total = vec4f(0.0);
 
     for (var i = 0u; i < count; i = i + 1u) {
-        let placement = uniforms.samples[i].placement;
-        let orientation = uniforms.samples[i].orientation;
-        let offset = pixel - placement.xy;
-        let c = cos(orientation.x);
-        let s = sin(orientation.x);
-        let local = vec2f(offset.x * c + offset.y * s, -offset.x * s + offset.y * c);
-        let uv = local / placement.zw + vec2f(0.5);
+        let depth = dot(uniforms.samples[i].canvas_to_texture[2].xyz, pixel);
+        if (depth <= 0.0) {
+            continue;
+        }
+        let uv = vec2f(
+            dot(uniforms.samples[i].canvas_to_texture[0].xyz, pixel),
+            dot(uniforms.samples[i].canvas_to_texture[1].xyz, pixel),
+        ) / depth;
         if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
             continue;
         }
-        let sample_uv = vec2f(
-            select(uv.x, 1.0 - uv.x, orientation.y > 0.5),
-            select(uv.y, 1.0 - uv.y, orientation.z > 0.5),
-        );
-        let color = textureSampleLevel(source_texture, source_sampler, sample_uv, 0.0);
+        let color = textureSampleLevel(source_texture, source_sampler, uv, 0.0);
         // Weight by alpha so transparent areas don't darken the edges.
         total = total + vec4f(color.rgb * color.a, color.a);
     }
