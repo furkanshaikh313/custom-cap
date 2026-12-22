@@ -80,10 +80,9 @@ export class RendererManager {
 
 	private async createSnapshot(): Promise<SnapshotResult> {
 		try {
-			const renderTree = this.getRenderTree();
 			const activeProject = this.editor.project.getActive();
 
-			if (!renderTree || !activeProject) {
+			if (!activeProject) {
 				return { success: false, error: "No project or scene to capture" };
 			}
 
@@ -92,7 +91,15 @@ export class RendererManager {
 				return { success: false, error: "Project is empty" };
 			}
 
-			const { canvasSize, fps } = activeProject.settings;
+			const { canvasSize, fps, background } = activeProject.settings;
+			// Not the preview's scene: that one also shows nulls.
+			const renderTree = buildScene({
+				tracks: this.editor.scenes.getActiveScene().tracks,
+				mediaAssets: this.editor.media.getAssets(),
+				duration,
+				canvasSize,
+				background,
+			});
 			const renderTime = Math.min(
 				this.editor.playback.getCurrentTime(),
 				this.editor.timeline.getLastFrameTime(),

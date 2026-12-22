@@ -13,6 +13,7 @@ import {
 	enforceMainTrackStart,
 } from "@/timeline/placement";
 import { cloneAnimations } from "@/animation";
+import { remapLinkIds } from "@/linking/links";
 import {
 	addMediaTime,
 	type MediaTime,
@@ -59,11 +60,18 @@ export class PasteCommand extends Command {
 			clipboardItems: this.clipboardItems,
 		});
 
+		const idMap = new Map(
+			this.clipboardItems.flatMap(({ sourceElementId }) =>
+				sourceElementId ? [[sourceElementId, generateUUID()] as const] : [],
+			),
+		);
+
 		for (const [trackId, items] of itemsByTrackId) {
 			const elementsToAdd = buildPastedElements({
 				items,
 				minStart,
 				time: this.time,
+				idMap,
 			});
 
 			if (elementsToAdd.length === 0) {
@@ -183,10 +191,12 @@ function buildPastedElements({
 	items,
 	minStart,
 	time,
+	idMap,
 }: {
 	items: ElementClipboardItem[];
 	minStart: MediaTime;
 	time: MediaTime;
+	idMap: ReadonlyMap<string, string>;
 }): TimelineElement[] {
 	const elementsToAdd: TimelineElement[] = [];
 
@@ -199,17 +209,24 @@ function buildPastedElements({
 			a: ZERO_MEDIA_TIME,
 			b: addMediaTime({ a: time, b: relativeOffset }),
 		});
-		const newElementId = generateUUID();
+		const newElementId =
+			(item.sourceElementId && idMap.get(item.sourceElementId)) ||
+			generateUUID();
 
-		elementsToAdd.push({
-			...item.element,
-			id: newElementId,
-			startTime,
-			animations: cloneAnimations({
-				animations: item.element.animations,
-				shouldRegenerateKeyframeIds: true,
+		elementsToAdd.push(
+			remapLinkIds({
+				element: {
+					...item.element,
+					id: newElementId,
+					startTime,
+					animations: cloneAnimations({
+						animations: item.element.animations,
+						shouldRegenerateKeyframeIds: true,
+					}),
+				} as TimelineElement,
+				idMap,
 			}),
-		} as TimelineElement);
+		);
 	}
 
 	return elementsToAdd;

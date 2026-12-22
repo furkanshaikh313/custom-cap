@@ -2,15 +2,14 @@ import { drawCssBackground } from "@/gradients";
 import { getMaskDefinition } from "@/masks";
 import { incrementCounter } from "@/diagnostics/render-perf";
 import type { AnyBaseNode } from "../nodes/base-node";
+import { CHROMA_KEY_SHADER } from "@/effects/definitions/chroma-key";
+import type { EffectPass } from "@/effects/types";
 import type { CanvasRenderer } from "../canvas-renderer";
 import { createCanvasSurface } from "../canvas-utils";
 import { BlurBackgroundNode } from "../nodes/blur-background-node";
 import { ColorNode } from "../nodes/color-node";
 import { EffectLayerNode } from "../nodes/effect-layer-node";
-import {
-	GraphicNode,
-	type ResolvedGraphicNodeState,
-} from "../nodes/graphic-node";
+import { GraphicNode } from "../nodes/graphic-node";
 import { ImageNode } from "../nodes/image-node";
 import { RootNode } from "../nodes/root-node";
 import { StickerNode } from "../nodes/sticker-node";
@@ -21,11 +20,16 @@ import type {
 	FrameDescriptor,
 	FrameItemDescriptor,
 	LayerMaskDescriptor,
+	MotionBlurDescriptor,
 	QuadTransformDescriptor,
 	TextureCanvasDrawFn,
 	TextureUploadDescriptor,
 } from "./types";
 import { DEFAULT_GRAPHIC_SOURCE_SIZE } from "@/graphics";
+import { canvasQuadForPose } from "@/motion-blur/sample";
+import type { Transform } from "@/rendering";
+
+type LayerItemDescriptor = Extract<FrameItemDescriptor, { type: "layer" }>;
 
 export async function buildFrameDescriptor({
 	node,
@@ -250,9 +254,14 @@ async function collectVisualSourceNode({
 
 	const transform = computeVisualTransform({
 		renderer,
-		resolved: node.resolved,
+		pose: node.resolved.transform,
 		sourceWidth,
 		sourceHeight,
+	});
+	const canvasMotionBlur = buildCanvasMotionBlur({
+		renderer,
+		resolved: node.resolved,
+		stage: "layer",
 	});
 	const { mask, strokeLayer } = buildMaskArtifacts({
 		node,
@@ -270,9 +279,25 @@ async function collectVisualSourceNode({
 		blendMode: node.params.blendMode ?? "normal",
 		effectPassGroups: node.resolved.effectPasses,
 		mask,
+		motionBlur:
+			mask || usesChromaKey({ passes: node.resolved.effectPasses })
+				? canvasMotionBlur
+				: node.resolved.motion
+					? {
+							stage: "source",
+							samples: node.resolved.motion.map((pose) =>
+								computeVisualTransform({
+									renderer,
+									pose,
+									sourceWidth,
+									sourceHeight,
+								}),
+							),
+						}
+					: undefined,
 	});
 	if (strokeLayer) {
-		items.push(strokeLayer);
+		items.push({ ...strokeLayer, motionBlur: canvasMotionBlur });
 	}
 }
 
@@ -321,17 +346,48 @@ function collectTextNode({
 		blendMode: node.params.blendMode ?? "normal",
 		effectPassGroups: node.resolved.effectPasses,
 		mask: null,
+		motionBlur: buildCanvasMotionBlur({
+			renderer,
+			resolved: node.resolved,
+			stage: "source",
+		}),
 	});
+}
+
+/** Motion blur for a layer whose texture already covers the whole canvas. */
+function buildCanvasMotionBlur({
+	renderer,
+	resolved,
+	stage,
+}: {
+	renderer: CanvasRenderer;
+	resolved: { transform: Transform; motion: Transform[] | null };
+	stage: MotionBlurDescriptor["stage"];
+}): MotionBlurDescriptor | undefined {
+	if (!resolved.motion) return undefined;
+	return {
+		stage,
+		samples: resolved.motion.map((pose) =>
+			canvasQuadForPose({ base: resolved.transform, pose, canvas: renderer }),
+		),
+	};
+}
+
+/** Keying needs clean colours, so the blur has to come after it. */
+function usesChromaKey({ passes }: { passes: EffectPass[][] }): boolean {
+	return passes.some((group) =>
+		group.some((pass) => pass.shader === CHROMA_KEY_SHADER),
+	);
 }
 
 function computeVisualTransform({
 	renderer,
-	resolved,
+	pose,
 	sourceWidth,
 	sourceHeight,
 }: {
 	renderer: CanvasRenderer;
-	resolved: ResolvedVisualSourceNodeState | ResolvedGraphicNodeState;
+	pose: Transform;
 	sourceWidth: number;
 	sourceHeight: number;
 }): QuadTransformDescriptor {
@@ -339,17 +395,17 @@ function computeVisualTransform({
 		renderer.width / sourceWidth,
 		renderer.height / sourceHeight,
 	);
-	const scaledWidth = sourceWidth * containScale * resolved.transform.scaleX;
-	const scaledHeight = sourceHeight * containScale * resolved.transform.scaleY;
+	const scaledWidth = sourceWidth * containScale * pose.scaleX;
+	const scaledHeight = sourceHeight * containScale * pose.scaleY;
 	const absWidth = Math.abs(scaledWidth);
 	const absHeight = Math.abs(scaledHeight);
 
 	return {
-		centerX: renderer.width / 2 + resolved.transform.position.x,
-		centerY: renderer.height / 2 + resolved.transform.position.y,
+		centerX: renderer.width / 2 + pose.position.x,
+		centerY: renderer.height / 2 + pose.position.y,
 		width: absWidth,
 		height: absHeight,
-		rotationDegrees: resolved.transform.rotate,
+		rotationDegrees: pose.rotate,
 		flipX: scaledWidth < 0,
 		flipY: scaledHeight < 0,
 	};
@@ -383,7 +439,7 @@ function buildMaskArtifacts({
 	textures: Map<string, TextureUploadDescriptor>;
 }): {
 	mask: LayerMaskDescriptor | null;
-	strokeLayer: FrameItemDescriptor | null;
+	strokeLayer: LayerItemDescriptor | null;
 } {
 	const mask = node.params.masks?.[0];
 	if (!mask) {
@@ -470,7 +526,7 @@ function buildMaskArtifacts({
 
 	const stroke = definition.renderer.stroke;
 	const hasStroke = mask.params.strokeWidth > 0 && Boolean(stroke);
-	let strokeLayer: FrameItemDescriptor | null = null;
+	let strokeLayer: LayerItemDescriptor | null = null;
 	if (hasStroke && stroke) {
 		const strokeTextureId = `${path}:mask-stroke`;
 		const strokeContentHash = `stroke:${mask.type}:${JSON.stringify(mask.params)}:${transformHash(transform)}:${canvasWidth}x${canvasHeight}:stroke=${stroke.kind}`;

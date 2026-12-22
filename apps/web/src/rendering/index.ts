@@ -53,6 +53,16 @@ export function readOpacityFromParams({
 	return readNumberParam({ params, key: "opacity", fallback: 1 });
 }
 
+/** Shutter time as a percentage of a frame; 0 is off. */
+export function readMotionBlurFromParams({
+	params,
+}: {
+	params: ParamValues;
+}): number {
+	const amount = readNumberParam({ params, key: "motionBlur", fallback: 0 });
+	return Math.min(100, Math.max(0, amount));
+}
+
 export function readBlendModeFromParams({
 	params,
 }: {

@@ -17,8 +17,9 @@ export const ElementsClipboardHandler = {
 			elements: selectedElements,
 		});
 		const items = results.map(({ track, element }) => {
-			const { id: _elementId, ...elementWithoutId } = element;
+			const { id: sourceElementId, ...elementWithoutId } = element;
 			return {
+				sourceElementId,
 				trackId: track.id,
 				trackType: track.type,
 				element: elementWithoutId,

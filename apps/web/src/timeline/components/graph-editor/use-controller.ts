@@ -3,11 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEditor } from "@/editor/use-editor";
 import { registerCanceller } from "@/editor/cancel-interaction";
+import type { SegmentEasing } from "@/animation/easing";
 import type { NormalizedCubicBezier } from "@/animation/types";
 import { useKeyframeSelection } from "@/timeline/hooks/element/use-keyframe-selection";
 import {
 	applyGraphEditorCurvePreview,
+	applySegmentEasingPreview,
 	buildGraphEditorCurvePatches,
+	buildSegmentEasingPatches,
 	resolveGraphEditorSelectionState,
 	type GraphEditorSelectionState,
 } from "./session";
@@ -173,6 +176,55 @@ export function useGraphEditorController() {
 		[editor, state],
 	);
 
+	const handlePreviewEasing = useCallback(
+		(easing: SegmentEasing) => {
+			if (state.status !== "ready") return;
+			editor.timeline.previewElements({
+				updates: [
+					{
+						trackId: state.trackId,
+						elementId: state.elementId,
+						updates: {
+							animations: state.segments
+								.flatMap((segment) => segment.allContexts)
+								.reduce(
+									(animations, context) =>
+										applySegmentEasingPreview({ animations, context, easing }),
+									state.element.animations,
+								),
+						},
+					},
+				],
+			});
+			hasPreviewRef.current = true;
+		},
+		[editor, state],
+	);
+
+	const handleCommitEasing = useCallback(
+		(easing: SegmentEasing) => {
+			if (state.status !== "ready") return;
+			editor.timeline.updateKeyframeCurves({
+				keyframes: state.segments.flatMap((segment) =>
+					segment.allContexts.flatMap((context) =>
+						buildSegmentEasingPatches({ context, easing }).map(
+							({ keyframeId, patch }) => ({
+								trackId: state.trackId,
+								elementId: state.elementId,
+								propertyPath: segment.propertyPath,
+								componentKey: context.componentKey,
+								keyframeId,
+								patch,
+							}),
+						),
+					),
+				),
+			});
+			hasPreviewRef.current = false;
+		},
+		[editor, state],
+	);
+
 	return {
 		open,
 		onOpenChange: handleOpenChange,
@@ -182,6 +234,8 @@ export function useGraphEditorController() {
 		onActiveComponentKeyChange: handleActiveComponentKeyChange,
 		onPreviewValue: handlePreviewValue,
 		onCommitValue: handleCommitValue,
+		onPreviewEasing: handlePreviewEasing,
+		onCommitEasing: handleCommitEasing,
 		onCancelPreview: discardPreview,
 	};
 }

@@ -5,11 +5,7 @@ import { usePreviewViewport } from "@/preview/components/preview-viewport";
 import { useEditor } from "@/editor/use-editor";
 import type { TextElement } from "@/timeline";
 import { DEFAULTS } from "@/timeline/defaults";
-import {
-	getElementLocalTime,
-} from "@/animation";
-import { resolveTransformAtTime } from "@/rendering/animation-values";
-import { buildTransformFromParams } from "@/rendering";
+import { indexElements, worldTransformAt } from "@/linking/resolve";
 import { resolveTextLayout } from "@/text/primitives";
 import {
 	buildTextBackgroundFromElement,
@@ -68,15 +64,10 @@ export function TextEditOverlay({
 	if (!canvasSize) return null;
 
 	const currentTime = editor.playback.getCurrentTime();
-	const localTime = getElementLocalTime({
-		timelineTime: currentTime,
-		elementStartTime: element.startTime,
-		elementDuration: element.duration,
-	});
-	const transform = resolveTransformAtTime({
-		baseTransform: buildTransformFromParams({ params: element.params }),
-		animations: element.animations,
-		localTime,
+	const transform = worldTransformAt({
+		element,
+		time: currentTime,
+		index: indexElements({ tracks: editor.scenes.getActiveScene().tracks }),
 	});
 
 	const { x: posX, y: posY } = viewport.positionToOverlay({

@@ -67,6 +67,7 @@ function getCurvePatches({
 					leftHandle: keyframe.leftHandle ?? null,
 					rightHandle: keyframe.rightHandle ?? null,
 					segmentToNext: keyframe.segmentToNext,
+					easing: keyframe.easing ?? null,
 					tangentMode: keyframe.tangentMode,
 				},
 			},

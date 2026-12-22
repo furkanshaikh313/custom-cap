@@ -1,3 +1,4 @@
+import type { SegmentEasing } from "@/animation/easing";
 import type { MediaTime } from "@/wasm";
 import type { ParamValue } from "@/params";
 
@@ -70,6 +71,8 @@ export interface ScalarAnimationKey extends BaseAnimationKeyframe<number> {
 	leftHandle?: CurveHandle;
 	rightHandle?: CurveHandle;
 	segmentToNext: ScalarSegmentType;
+	/** Replaces the curve to the next key. Only used while the segment is "linear". */
+	easing?: SegmentEasing;
 	tangentMode: TangentMode;
 }
 
@@ -138,6 +141,7 @@ export interface ScalarCurveKeyframePatch {
 	leftHandle?: CurveHandle | null;
 	rightHandle?: CurveHandle | null;
 	segmentToNext?: ScalarSegmentType;
+	easing?: SegmentEasing | null;
 	tangentMode?: TangentMode;
 }
 

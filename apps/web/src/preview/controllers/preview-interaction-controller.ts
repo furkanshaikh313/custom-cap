@@ -19,6 +19,12 @@ import {
 } from "@/preview/preview-snap";
 import type { TCanvasSize } from "@/project/types";
 import type { ParamValues } from "@/params";
+import { followsAny } from "@/linking/links";
+import {
+	createLinkConverter,
+	indexElements,
+	transformToParams,
+} from "@/linking/resolve";
 import { buildTransformFromParams, type Transform } from "@/rendering";
 import { isVisualElement } from "@/timeline/element-utils";
 import type {
@@ -51,7 +57,9 @@ interface PendingGesture extends CapturedPointerState {
 interface DragElementSnapshot {
 	readonly trackId: string;
 	readonly elementId: string;
+	/** On the canvas, including anything the layer follows. */
 	readonly initialTransform: Transform;
+	readonly toOwn: (world: Transform) => Transform;
 	readonly initialParams: ParamValues;
 }
 
@@ -206,9 +214,15 @@ function movedPastDragThreshold({
 
 function toDragElementSnapshots({
 	elementsWithTracks,
+	tracks,
+	time,
 }: {
 	elementsWithTracks: Array<{ track: TimelineTrack; element: TimelineElement }>;
+	tracks: SceneTracks;
+	time: number;
 }): DragElementSnapshot[] {
+	const index = indexElements({ tracks });
+	const draggedIds = new Set(elementsWithTracks.map(({ element }) => element.id));
 	const isVisualTrackedElement = (value: {
 		track: TimelineTrack;
 		element: TimelineElement;
@@ -217,12 +231,23 @@ function toDragElementSnapshots({
 
 	return elementsWithTracks
 		.filter(isVisualTrackedElement)
-		.map(({ track, element }) => ({
-			trackId: track.id,
-			elementId: element.id,
-			initialTransform: buildTransformFromParams({ params: element.params }),
-			initialParams: element.params,
-		}));
+		// These already move with the layer they follow; moving them too would double it.
+		.filter(
+			({ element }) =>
+				!followsAny({ elementId: element.id, ids: draggedIds, index }),
+		)
+		.map(({ track, element }) => {
+			const { toWorld, toOwn } = createLinkConverter({ element, time, tracks });
+			return {
+				trackId: track.id,
+				elementId: element.id,
+				initialTransform: toWorld(
+					buildTransformFromParams({ params: element.params }),
+				),
+				toOwn,
+				initialParams: element.params,
+			};
+		});
 }
 
 export class PreviewInteractionController {
@@ -492,6 +517,8 @@ export class PreviewInteractionController {
 			elementsWithTracks: this.deps.timeline.getElementsWithTracks({
 				elements: dragSelection,
 			}),
+			tracks: this.deps.scene.getTracks(),
+			time: this.deps.scene.getCurrentTime(),
 		});
 
 		if (draggableElements.length === 0) {
@@ -568,15 +595,20 @@ export class PreviewInteractionController {
 			snappedPosition.y - firstElement.initialTransform.position.y;
 
 		this.deps.timeline.previewElements(
-			drag.elements.map(({ trackId, elementId, initialTransform, initialParams }) => ({
+			drag.elements.map(({ trackId, elementId, initialTransform, toOwn, initialParams }) => ({
 				trackId,
 				elementId,
 				updates: {
-					params: {
-						...initialParams,
-						"transform.positionX": initialTransform.position.x + deltaSnappedX,
-						"transform.positionY": initialTransform.position.y + deltaSnappedY,
-					},
+					params: transformToParams({
+						params: initialParams,
+						transform: toOwn({
+							...initialTransform,
+							position: {
+								x: initialTransform.position.x + deltaSnappedX,
+								y: initialTransform.position.y + deltaSnappedY,
+							},
+						}),
+					}),
 				},
 			})),
 		);

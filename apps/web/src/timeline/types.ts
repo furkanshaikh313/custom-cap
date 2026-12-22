@@ -1,3 +1,4 @@
+import type { LayerLink } from "@/linking/links";
 import type { SpeedCurve } from "@/retime/curve";
 import type { ElementAnimations } from "@/animation/types";
 import type { Effect } from "@/effects/types";
@@ -144,6 +145,10 @@ interface BaseTimelineElement {
 	sourceDuration?: MediaTime;
 	animations?: ElementAnimations;
 	params: ParamValues;
+	/** Makes this layer follow another one. */
+	link?: LayerLink;
+	/** The piece that carries on from this one after a split, for layers that follow it. */
+	continuesInto?: string;
 }
 
 export interface VideoElement extends BaseTimelineElement {

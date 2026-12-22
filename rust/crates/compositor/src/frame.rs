@@ -40,6 +40,25 @@ pub struct LayerDescriptor {
     #[serde(default)]
     pub effect_pass_groups: Vec<Vec<EffectPassDescriptor>>,
     pub mask: Option<LayerMaskDescriptor>,
+    #[serde(default)]
+    pub motion_blur: Option<MotionBlurDescriptor>,
+}
+
+/// Where a moving layer passes through while the shutter is open.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MotionBlurDescriptor {
+    pub samples: Vec<QuadTransformDescriptor>,
+    pub stage: MotionBlurStage,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MotionBlurStage {
+    /// Samples place the layer's own texture. Nothing is cropped at the canvas edge.
+    Source,
+    /// Samples place the finished layer (after effects and mask), as whole-canvas quads.
+    Layer,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

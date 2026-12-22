@@ -229,3 +229,26 @@ were unreachable from this computer, so its panels and flows were matched, not i
 
 Still different from CapCut: much smaller catalogues, no template preview videos or "Edit template"
 mode, and no GIPHY, animated stickers, word-art effects or animated text templates.
+
+### 2026-12-22: Phase 5, motion foundation
+Planned from Alight Motion's public feature list (`docs/parity/phase5-alight-motion-plan.md`). The
+app itself could not be opened, so nothing here has been compared with it.
+- **Linked layers**: Transform tab > Link > Follow layer. A layer follows another's position, scale
+  and rotation. Its own values and keyframes are left alone: the link stores where the parent was
+  (`bind`) and only adds the parent's movement since. Linking, unlinking and deleting the parent never
+  move the layer; loops are not offered. Copies follow the copied parent, or the original if it was
+  not copied. After a split, followers carry on with the second half (`continuesInto`).
+- **Null layers**: an invisible controller (Stickers > Shapes > Null, or "Link to a new null" for one
+  or several selected layers). Shown while editing; left out of exports, snapshots and thumbnails.
+- **Motion blur**: per layer, 0-100 (100 = shutter open for the whole frame). Averages 4-64 poses
+  across the shutter on the GPU (`motion_blur.wgsl`), including movement from parents and
+  transitions. Layers that move less than half a pixel are drawn as before. With a mask or chroma key
+  the blur is applied after them, so parts beyond the canvas edge are not blurred in.
+- **Eases**: Bounce, Elastic, Overshoot and Steps in the graph editor, each with one slider. Splitting
+  a clip partway through one redraws it with plain keyframes.
+- Layers have no skew: a turned child of an unevenly stretched parent keeps its shape.
+- Fixed on the way: preview handles were one step behind after the playhead moved.
+- Verified in the browser: drag, rotate and scale of a linked layer; delete, copy, split, trim and undo;
+  blur on shapes, text, masked and keyed layers; a 4 s export matching the preview without the null.
+  Not checked in the browser: motion blur during a transition, or on a video clip.
+- The GPU engine changed: rebuild and copy the WASM package (see the build note above).

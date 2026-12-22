@@ -1,3 +1,4 @@
+import { releaseOrphanedLinks } from "@/linking/resolve";
 import type { EditorCore } from "@/core";
 import type { ElementBounds } from "@/preview/element-bounds";
 import type { ParamValues } from "@/params";
@@ -929,7 +930,13 @@ export class TimelineManager {
 	updateTracks(newTracks: SceneTracks): void {
 		this.previewOverlay.clear();
 		this.previewTracks = null;
-		this.editor.scenes.updateSceneTracks({ tracks: newTracks });
+		this.editor.scenes.updateSceneTracks({
+			tracks: releaseOrphanedLinks({
+				before: this.editor.scenes.getActiveScene().tracks,
+				after: newTracks,
+				time: this.editor.playback.getCurrentTime(),
+			}),
+		});
 		this.notify();
 	}
 }

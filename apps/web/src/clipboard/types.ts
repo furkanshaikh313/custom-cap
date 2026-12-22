@@ -15,6 +15,8 @@ import type {
 import type { MediaTime } from "@/wasm";
 
 export interface ElementClipboardItem {
+	/** Id of the copied element, so links between copied layers can be kept. */
+	sourceElementId?: string;
 	trackId: string;
 	trackType: TrackType;
 	element: CreateTimelineElement;

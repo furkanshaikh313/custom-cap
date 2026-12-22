@@ -251,6 +251,13 @@ function ToolbarLeftSection() {
 					onActiveComponentKeyChange={graphEditor.onActiveComponentKeyChange}
 					onPreviewValue={graphEditor.onPreviewValue}
 					onCommitValue={graphEditor.onCommitValue}
+					easing={
+						graphEditor.state.status === "ready"
+							? graphEditor.state.easing
+							: null
+					}
+					onPreviewEasing={graphEditor.onPreviewEasing}
+					onCommitEasing={graphEditor.onCommitEasing}
 					onCancelPreview={graphEditor.onCancelPreview}
 				>
 					<ToolbarButton

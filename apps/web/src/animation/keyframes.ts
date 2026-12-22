@@ -1,3 +1,4 @@
+import { bakeEasing } from "./easing";
 import type {
 	AnimationChannel,
 	ChannelData,
@@ -237,15 +238,19 @@ function createScalarKey({
 	interpolation?: AnimationInterpolation;
 	previousKey?: ScalarAnimationKey;
 }): ScalarAnimationKey {
+	const segmentToNext =
+		previousKey?.segmentToNext ??
+		getScalarSegmentType({ interpolation: interpolation ?? "linear" });
 	return {
 		id,
 		time,
 		value,
 		leftHandle: previousKey?.leftHandle,
 		rightHandle: previousKey?.rightHandle,
-		segmentToNext:
-			previousKey?.segmentToNext ??
-			getScalarSegmentType({ interpolation: interpolation ?? "linear" }),
+		segmentToNext,
+		...(segmentToNext === "linear" && previousKey?.easing
+			? { easing: previousKey.easing }
+			: {}),
 		tangentMode: previousKey?.tangentMode ?? "flat",
 	};
 }
@@ -791,6 +796,10 @@ export function updateScalarKeyframeCurve({
 				? currentKey.rightHandle
 				: patch.rightHandle ?? undefined,
 		segmentToNext: patch.segmentToNext ?? currentKey.segmentToNext,
+		easing:
+			patch.easing === undefined
+				? currentKey.easing
+				: (patch.easing ?? undefined),
 		tangentMode: patch.tangentMode ?? currentKey.tangentMode,
 	};
 
@@ -990,6 +999,47 @@ function splitDiscreteChannelAtTime({
 	};
 }
 
+/** Redraws the ease that crosses `splitTime` with plain keys, so it can be cut there. */
+function bakeEasingAcross({
+	channel,
+	splitTime,
+}: {
+	channel: ScalarAnimationChannel;
+	splitTime: MediaTime;
+}): ScalarAnimationChannel {
+	return {
+		...channel,
+		keys: channel.keys.flatMap((key, index) => {
+			const nextKey = channel.keys[index + 1];
+			if (
+				!key.easing ||
+				key.segmentToNext !== "linear" ||
+				!nextKey ||
+				splitTime <= key.time ||
+				splitTime >= nextKey.time
+			) {
+				return [key];
+			}
+			const { points, isStepped } = bakeEasing({ easing: key.easing });
+			const segmentToNext = isStepped ? ("step" as const) : key.segmentToNext;
+			const span = nextKey.time - key.time;
+			return [
+				{ ...key, easing: undefined, segmentToNext },
+				...points.map(
+					({ progress, value }, pointIndex): ScalarAnimationKey => ({
+						// The parts of one colour share key ids, so these must match across them.
+						id: `${key.id}:${pointIndex}`,
+						time: roundMediaTime({ time: key.time + span * progress }),
+						value: key.value + (nextKey.value - key.value) * value,
+						segmentToNext,
+						tangentMode: key.tangentMode,
+					}),
+				),
+			];
+		}),
+	};
+}
+
 function splitScalarChannelAtTime({
 	channel,
 	splitTime,
@@ -1010,7 +1060,10 @@ function splitScalarChannelAtTime({
 		};
 	}
 
-	const normalizedChannel = normalizeChannel({ channel });
+	const normalizedChannel = bakeEasingAcross({
+		channel: normalizeChannel({ channel }),
+		splitTime,
+	});
 	let leftKeys = normalizedChannel.keys.filter((key) => key.time <= splitTime);
 	let rightKeys = normalizedChannel.keys
 		.filter((key) => key.time >= splitTime)

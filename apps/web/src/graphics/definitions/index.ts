@@ -1,5 +1,6 @@
 import { graphicsRegistry } from "../registry";
 import { ellipseGraphicDefinition } from "./ellipse";
+import { NULL_GRAPHIC_ID, nullGraphicDefinition } from "./null";
 import { polygonGraphicDefinition } from "./polygon";
 import { rectangleGraphicDefinition } from "./rectangle";
 import { starGraphicDefinition } from "./star";
@@ -9,6 +10,7 @@ const defaultGraphicDefinitions = [
 	ellipseGraphicDefinition,
 	polygonGraphicDefinition,
 	starGraphicDefinition,
+	nullGraphicDefinition,
 ];
 
 export function registerDefaultGraphics(): void {
@@ -24,6 +26,7 @@ export function registerDefaultGraphics(): void {
 }
 
 export {
+	NULL_GRAPHIC_ID,
 	ellipseGraphicDefinition,
 	polygonGraphicDefinition,
 	rectangleGraphicDefinition,

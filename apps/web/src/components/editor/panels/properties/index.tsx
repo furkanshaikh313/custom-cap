@@ -12,6 +12,7 @@ import { useEditor } from "@/editor/use-editor";
 import { useElementSelection } from "@/timeline/hooks/element/use-element-selection";
 import { usePropertiesStore } from "./stores/properties-store";
 import { getPropertiesConfig } from "./registry";
+import { LinkToNullButton } from "@/linking/components/link-section";
 import { cn } from "@/utils/ui";
 import { EmptyView } from "./empty-view";
 
@@ -32,10 +33,11 @@ export function PropertiesPanel() {
 
 	if (selectedElements.length > 1) {
 		return (
-			<div className="panel bg-background flex h-full flex-col items-center justify-center overflow-hidden rounded-sm border">
+			<div className="panel bg-background flex h-full flex-col items-center justify-center gap-3 overflow-hidden rounded-sm border">
 				<p className="text-muted-foreground text-sm">
-					{selectedElements.length} elements selected.0
+					{selectedElements.length} elements selected
 				</p>
+				<LinkToNullButton elements={selectedElements} />
 			</div>
 		);
 	}

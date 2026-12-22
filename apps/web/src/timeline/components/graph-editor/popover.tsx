@@ -12,6 +12,12 @@ import {
 	PlusSignIcon,
 } from "@hugeicons/core-free-icons";
 import { getBezierPoint } from "@/animation/bezier";
+import {
+	easeProgress,
+	SEGMENT_EASINGS,
+	type SegmentEasing,
+} from "@/animation/easing";
+import { Slider } from "@/components/ui/slider";
 import type { NormalizedCubicBezier } from "@/animation/types";
 import type { GraphEditorComponentOption } from "./session";
 import {
@@ -44,6 +50,9 @@ export function GraphEditorPopover({
 	onPreviewValue,
 	onCommitValue,
 	onCancelPreview,
+	easing,
+	onPreviewEasing,
+	onCommitEasing,
 }: {
 	children: React.ReactNode;
 	side?: "top" | "bottom" | "left" | "right";
@@ -57,13 +66,17 @@ export function GraphEditorPopover({
 	onPreviewValue?: (value: NormalizedCubicBezier) => void;
 	onCommitValue?: (value: NormalizedCubicBezier) => void;
 	onCancelPreview?: () => void;
+	/** Set when the segment uses a bounce, elastic, overshoot or steps ease. */
+	easing: SegmentEasing | null;
+	onPreviewEasing: (easing: SegmentEasing) => void;
+	onCommitEasing: (easing: SegmentEasing) => void;
 }) {
 	const [isExpanded, setIsExpanded] = useState(false);
 	const custom = useCustomPresets();
 	const allPresets = [...BUILTIN_PRESETS, ...custom];
 	const canEdit = value !== null;
 	const activePresetId =
-		value == null
+		value == null || easing
 			? null
 			: (allPresets.find((preset) =>
 					preset.value.every(
@@ -111,7 +124,13 @@ export function GraphEditorPopover({
 				)}
 
 				<div className="px-3 py-3">
-					{value ? (
+					{easing ? (
+						<SegmentEasingEditor
+							easing={easing}
+							onPreview={onPreviewEasing}
+							onCommit={onCommitEasing}
+						/>
+					) : value ? (
 						<BezierGraph
 							value={value}
 							onChange={onPreviewValue}
@@ -148,6 +167,33 @@ export function GraphEditorPopover({
 								/>
 							))}
 						</ExpandableGrid>
+						<p className="text-muted-foreground mt-2 mb-1 text-[10px]">
+							Motion
+						</p>
+						<div className="grid grid-cols-4 gap-1">
+							{SEGMENT_EASINGS.map((definition) => (
+								<PresetButton
+									key={definition.type}
+									label={definition.label}
+									isActive={easing?.type === definition.type}
+									disabled={!canEdit}
+									onSelect={() =>
+										onCommitEasing({
+											type: definition.type,
+											amount: definition.default,
+										})
+									}
+									thumb={
+										<EasingThumb
+											easing={{
+												type: definition.type,
+												amount: definition.default,
+											}}
+										/>
+									}
+								/>
+							))}
+						</div>
 					</TabsContent>
 					<TabsContent value="saved" className="px-3">
 						<div className="grid grid-cols-3 gap-1">
@@ -164,7 +210,7 @@ export function GraphEditorPopover({
 							<button
 								type="button"
 								onClick={() => value && savePreset({ value })}
-								disabled={!canEdit}
+								disabled={!canEdit || easing !== null}
 								className={cn(
 									"text-muted-foreground flex flex-col items-center justify-center gap-1 rounded-sm px-1 py-1",
 									canEdit
@@ -240,14 +286,108 @@ function ExpandableGrid({
 	);
 }
 
+function SegmentEasingEditor({
+	easing,
+	onPreview,
+	onCommit,
+}: {
+	easing: SegmentEasing;
+	onPreview: (easing: SegmentEasing) => void;
+	onCommit: (easing: SegmentEasing) => void;
+}) {
+	const definition = SEGMENT_EASINGS.find(({ type }) => type === easing.type);
+	if (!definition) return null;
+	return (
+		<div className="flex flex-col gap-3">
+			<div className="bg-foreground/5 flex justify-center rounded-sm py-3">
+				<EasingThumb easing={easing} scale={3.4} />
+			</div>
+			<div className="flex items-center justify-between text-xs">
+				<span className="text-muted-foreground">{definition.amountLabel}</span>
+				<span>{Number(easing.amount.toFixed(1))}</span>
+			</div>
+			<Slider
+				aria-label={definition.amountLabel}
+				min={definition.min}
+				max={definition.max}
+				step={definition.step}
+				value={[easing.amount]}
+				onValueChange={([amount]) => onPreview({ ...easing, amount })}
+				onValueCommit={([amount]) => onCommit({ ...easing, amount })}
+			/>
+		</div>
+	);
+}
+
+/** Room above and below for eases that go past the target. */
+const EASING_THUMB_MARGIN = 0.35;
+const EASING_THUMB_SEGMENTS = 96;
+
+function EasingThumb({
+	easing,
+	scale = 1,
+}: {
+	easing: SegmentEasing;
+	scale?: number;
+}) {
+	const points = Array.from({ length: EASING_THUMB_SEGMENTS + 1 }, (_, index) => {
+		const progress = index / EASING_THUMB_SEGMENTS;
+		const eased = easeProgress({ easing, progress });
+		const y = toThumbY({
+			value:
+				(eased + EASING_THUMB_MARGIN) / (1 + EASING_THUMB_MARGIN * 2),
+		});
+		return `${toThumbX({ value: progress })},${y}`;
+	});
+	return (
+		<svg
+			width={THUMB_WIDTH * scale}
+			height={THUMB_HEIGHT * scale}
+			viewBox={`0 0 ${THUMB_WIDTH} ${THUMB_HEIGHT}`}
+		>
+			<title>{`${easing.type} ease`}</title>
+			<path
+				d={`M${points.join("L")}`}
+				fill="none"
+				className="stroke-current"
+				strokeWidth={1.5}
+				vectorEffect="non-scaling-stroke"
+				strokeLinejoin="round"
+				strokeLinecap="round"
+			/>
+		</svg>
+	);
+}
+
 function PresetItem({
 	preset,
+	...props
+}: {
+	preset: EasingPreset;
+	isActive: boolean;
+	onSelect: () => void;
+	onDelete?: () => void;
+	disabled?: boolean;
+}) {
+	return (
+		<PresetButton
+			{...props}
+			label={preset.label}
+			thumb={<CurveThumb value={preset.value} />}
+		/>
+	);
+}
+
+function PresetButton({
+	label,
+	thumb,
 	isActive,
 	onSelect,
 	onDelete,
 	disabled,
 }: {
-	preset: EasingPreset;
+	label: string;
+	thumb: React.ReactNode;
 	isActive: boolean;
 	onSelect: () => void;
 	onDelete?: () => void;
@@ -272,7 +412,7 @@ function PresetItem({
 					isActive && "bg-primary/5!",
 				)}
 			>
-				<CurveThumb value={preset.value} />
+				{thumb}
 			</div>
 			<span
 				className={cn(
@@ -280,7 +420,7 @@ function PresetItem({
 					isActive ? "text-primary" : "text-muted-foreground",
 				)}
 			>
-				{preset.label}
+				{label}
 			</span>
 			{onDelete && (
 				<Button

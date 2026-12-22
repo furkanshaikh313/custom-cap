@@ -1,4 +1,4 @@
-import { mediaTimeToSeconds, roundMediaTime } from "@/wasm";
+import { mediaTimeToSeconds, roundMediaTime, TICKS_PER_SECOND } from "@/wasm";
 import { getElementLocalTime } from "@/animation";
 import { resolveEffectParamsAtTime } from "@/animation/effect-param-channel";
 import {
@@ -19,6 +19,8 @@ import {
 } from "@/text/measure-element";
 import { resolveColorAtTime, resolveOpacityAtTime } from "@/animation/values";
 import { resolveTransformAtTime } from "@/rendering/animation-values";
+import type { Transform } from "@/rendering";
+import { sampleMotion } from "@/motion-blur/sample";
 import { videoCache } from "@/services/video-cache/service";
 import { getRenderRange, resolveTransitionModulation } from "@/transitions/resolve";
 import type { CanvasRenderer } from "./canvas-renderer";
@@ -150,11 +152,6 @@ function resolveVisualState({
 		elementStartTime: params.timeOffset,
 		elementDuration: params.duration,
 	});
-	const baseTransform = resolveTransformAtTime({
-		baseTransform: params.transform,
-		animations: params.animations,
-		localTime,
-	});
 	const baseOpacity = resolveOpacityAtTime({
 		baseOpacity: params.opacity,
 		animations: params.animations,
@@ -166,17 +163,19 @@ function resolveVisualState({
 		width: context.renderer.width,
 		height: context.renderer.height,
 	});
-	const transform = modulation
-		? {
-				scaleX: baseTransform.scaleX * modulation.scale,
-				scaleY: baseTransform.scaleY * modulation.scale,
-				position: {
-					x: baseTransform.position.x + modulation.translateX,
-					y: baseTransform.position.y + modulation.translateY,
-				},
-				rotate: baseTransform.rotate + modulation.rotate,
-			}
-		: baseTransform;
+	const range = getRenderRange({
+		start: params.timeOffset,
+		duration: params.duration,
+		windows: params.transitions,
+	});
+	const transformAt = (time: number) =>
+		resolveVisualTransform({
+			params,
+			// Outside the clip there is nothing to blur into.
+			time: Math.max(range.start, Math.min(range.end - 1, time)),
+			context,
+		});
+	const transform = transformAt(context.time);
 	const opacity = baseOpacity * (modulation?.opacity ?? 1);
 	if (opacity <= 0) {
 		return null;
@@ -208,6 +207,64 @@ function resolveVisualState({
 		transform,
 		opacity,
 		effectPasses,
+		motion: sampleMotion({
+			poseAt: (offset) => transformAt(context.time + offset),
+			shutter: getShutterTicks({ motionBlur: params.motionBlur, context }),
+			size: {
+				width: sourceWidth * containScale,
+				height: sourceHeight * containScale,
+			},
+		}),
+	};
+}
+
+function getShutterTicks({
+	motionBlur = 0,
+	context,
+}: {
+	motionBlur?: number;
+	context: ResolveContext;
+}): number {
+	const { numerator, denominator } = context.renderer.fps;
+	return ((TICKS_PER_SECOND * denominator) / numerator) * (motionBlur / 100);
+}
+
+/** Where a layer is drawn at a time: its own place, what it follows, and any transition. */
+function resolveVisualTransform({
+	params,
+	time,
+	context,
+}: {
+	params: VisualNodeParams;
+	time: number;
+	context: ResolveContext;
+}): Transform {
+	const base =
+		params.worldTransformAt?.(time) ??
+		resolveTransformAtTime({
+			baseTransform: params.transform,
+			animations: params.animations,
+			localTime: getElementLocalTime({
+				timelineTime: time,
+				elementStartTime: params.timeOffset,
+				elementDuration: params.duration,
+			}),
+		});
+	const modulation = resolveTransitionModulation({
+		windows: params.transitions,
+		time,
+		width: context.renderer.width,
+		height: context.renderer.height,
+	});
+	if (!modulation) return base;
+	return {
+		scaleX: base.scaleX * modulation.scale,
+		scaleY: base.scaleY * modulation.scale,
+		position: {
+			x: base.position.x + modulation.translateX,
+			y: base.position.y + modulation.translateY,
+		},
+		rotate: base.rotate + modulation.rotate,
 	};
 }
 
@@ -383,12 +440,34 @@ function resolveTextNode({
 		elementDuration: node.params.duration,
 	});
 	const background = buildTextBackgroundFromElement({ element: node.params });
+	const { startTime, duration } = node.params;
+	const transformAt = (time: number) => {
+		const clamped = Math.max(startTime, Math.min(startTime + duration - 1, time));
+		return (
+			node.params.worldTransformAt?.(clamped) ??
+			resolveTransformAtTime({
+				baseTransform: node.params.transform,
+				animations: node.params.animations,
+				localTime: clamped - startTime,
+			})
+		);
+	};
+	const measuredText = measureTextElement({
+		element: node.params,
+		canvasHeight: node.params.canvasHeight,
+		localTime,
+		ctx: getTextMeasurementContext(),
+	});
 
 	return {
-		transform: resolveTransformAtTime({
-			baseTransform: node.params.transform,
-			animations: node.params.animations,
-			localTime,
+		transform: transformAt(context.time),
+		motion: sampleMotion({
+			poseAt: (offset) => transformAt(context.time + offset),
+			shutter: getShutterTicks({
+				motionBlur: node.params.motionBlur,
+				context,
+			}),
+			size: measuredText.visualRect,
 		}),
 		opacity: resolveOpacityAtTime({
 			baseOpacity: node.params.opacity,
@@ -417,12 +496,7 @@ function resolveTextNode({
 			width: context.renderer.width,
 			height: context.renderer.height,
 		}),
-		measuredText: measureTextElement({
-			element: node.params,
-			canvasHeight: node.params.canvasHeight,
-			localTime,
-			ctx: getTextMeasurementContext(),
-		}),
+		measuredText,
 	};
 }
 

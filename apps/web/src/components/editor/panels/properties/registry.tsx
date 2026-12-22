@@ -29,6 +29,8 @@ import { MasksTab } from "@/masks/components/masks-tab";
 import { SpeedTab } from "@/speed/components/speed-tab";
 import { GraphicTab } from "@/graphics/components/graphic-tab";
 import { OcShapesIcon } from "@/components/icons";
+import { NULL_GRAPHIC_ID } from "@/graphics";
+import { LinkSection } from "@/linking/components/link-section";
 import { TransitionTab } from "@/transitions/components/transition-tab";
 
 const TRANSFORM_PARAM_KEYS = [
@@ -38,6 +40,8 @@ const TRANSFORM_PARAM_KEYS = [
 	"transform.scaleY",
 	"transform.rotate",
 ] as const;
+
+const MOTION_PARAM_KEYS = [...TRANSFORM_PARAM_KEYS, "motionBlur"] as const;
 
 const BLENDING_PARAM_KEYS = ["opacity", "blendMode"] as const;
 const AUDIO_PARAM_KEYS = [
@@ -94,6 +98,10 @@ export type ElementPropertiesConfig = {
 	tabs: PropertiesTabDef[];
 };
 
+function isNullElement(element: VisualElement): boolean {
+	return element.type === "graphic" && element.definitionId === NULL_GRAPHIC_ID;
+}
+
 function buildTransformTab({
 	element,
 }: {
@@ -104,12 +112,17 @@ function buildTransformTab({
 		label: "Transform",
 		icon: <HugeiconsIcon icon={ArrowExpandIcon} size={16} />,
 		content: ({ trackId }) => (
-			<ElementParamsTab
-				element={element}
-				trackId={trackId}
-				paramKeys={TRANSFORM_PARAM_KEYS}
-				sectionKey="transform"
-			/>
+			<>
+				<ElementParamsTab
+					element={element}
+					trackId={trackId}
+					paramKeys={
+						isNullElement(element) ? TRANSFORM_PARAM_KEYS : MOTION_PARAM_KEYS
+					}
+					sectionKey="transform"
+				/>
+				<LinkSection element={element} trackId={trackId} />
+			</>
 		),
 	};
 }
@@ -326,6 +339,12 @@ function getGraphicConfig({
 }: {
 	element: GraphicElement;
 }): ElementPropertiesConfig {
+	if (isNullElement(element)) {
+		return {
+			defaultTab: "transform",
+			tabs: [buildTransformTab({ element })],
+		};
+	}
 	return {
 		defaultTab: "graphic",
 		tabs: [

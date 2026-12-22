@@ -16,6 +16,7 @@ import {
 	getDefaultRightHandle,
 	solveBezierProgressForTime,
 } from "./bezier";
+import { easeProgress } from "./easing";
 import { clamp } from "@/utils/math";
 
 function byTimeAscending({
@@ -323,7 +324,9 @@ export function getScalarChannelValueAtTime({
 			return lerpNumber({
 				leftValue: leftKey.value,
 				rightValue: rightKey.value,
-				progress,
+				progress: leftKey.easing
+					? easeProgress({ easing: leftKey.easing, progress })
+					: progress,
 			});
 		}
 

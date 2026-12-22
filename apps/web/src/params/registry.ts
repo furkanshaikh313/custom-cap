@@ -136,6 +136,16 @@ const visualElementParams: ElementParamDefinition[] = [
 		step: 1,
 	},
 	{
+		key: "motionBlur",
+		label: "Motion Blur",
+		type: "number",
+		default: 0,
+		min: 0,
+		max: 100,
+		step: 1,
+		keyframable: false,
+	},
+	{
 		key: "opacity",
 		label: "Opacity",
 		type: "number",

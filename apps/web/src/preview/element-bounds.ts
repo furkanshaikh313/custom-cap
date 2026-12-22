@@ -3,11 +3,9 @@ import type { MediaAsset } from "@/media/types";
 import { STICKER_INTRINSIC_SIZE_FALLBACK } from "@/stickers/intrinsic-size";
 import { DEFAULT_GRAPHIC_SOURCE_SIZE } from "@/graphics";
 import { measureTextElement } from "@/text/measure-element";
-import {
-	getElementLocalTime,
-} from "@/animation";
-import { resolveTransformAtTime } from "@/rendering/animation-values";
-import { buildTransformFromParams } from "@/rendering";
+import { getElementLocalTime } from "@/animation";
+import { indexElements, worldTransformAt } from "@/linking/resolve";
+import type { Transform } from "@/rendering";
 
 export interface ElementBounds {
 	cx: number;
@@ -111,11 +109,14 @@ function getElementBounds({
 	canvasSize,
 	mediaAsset,
 	localTime,
+	transform,
 }: {
 	element: TimelineElement;
 	canvasSize: { width: number; height: number };
 	mediaAsset?: MediaAsset | null;
 	localTime: number;
+	/** Where the layer is on the canvas, including anything it follows. */
+	transform: Transform;
 }): ElementBounds | null {
 	if (element.type === "audio" || element.type === "effect") return null;
 	if ("hidden" in element && element.hidden) return null;
@@ -123,11 +124,6 @@ function getElementBounds({
 	const { width: canvasWidth, height: canvasHeight } = canvasSize;
 
 	if (element.type === "video" || element.type === "image") {
-		const transform = resolveTransformAtTime({
-			baseTransform: buildTransformFromParams({ params: element.params }),
-			animations: element.animations,
-			localTime,
-		});
 		const sourceWidth = mediaAsset?.width ?? canvasWidth;
 		const sourceHeight = mediaAsset?.height ?? canvasHeight;
 		return getVisualElementBounds({
@@ -140,11 +136,6 @@ function getElementBounds({
 	}
 
 	if (element.type === "sticker") {
-		const transform = resolveTransformAtTime({
-			baseTransform: buildTransformFromParams({ params: element.params }),
-			animations: element.animations,
-			localTime,
-		});
 		return getVisualElementBounds({
 			canvasWidth,
 			canvasHeight,
@@ -155,11 +146,6 @@ function getElementBounds({
 	}
 
 	if (element.type === "graphic") {
-		const transform = resolveTransformAtTime({
-			baseTransform: buildTransformFromParams({ params: element.params }),
-			animations: element.animations,
-			localTime,
-		});
 		return getVisualElementBounds({
 			canvasWidth,
 			canvasHeight,
@@ -170,11 +156,6 @@ function getElementBounds({
 	}
 
 	if (element.type === "text") {
-		const transform = resolveTransformAtTime({
-			baseTransform: buildTransformFromParams({ params: element.params }),
-			animations: element.animations,
-			localTime,
-		});
 
 		const canvas = document.createElement("canvas");
 		const ctx = canvas.getContext("2d");
@@ -257,6 +238,7 @@ export function getVisibleElementsWithBounds({
 	mediaAssets: MediaAsset[];
 }): ElementWithBounds[] {
 	const mediaMap = new Map(mediaAssets.map((m) => [m.id, m]));
+	const index = indexElements({ tracks });
 	const orderedTracks = [
 		...tracks.overlay.filter((track) => !("hidden" in track && track.hidden)),
 		...(!tracks.main.hidden ? [tracks.main] : []),
@@ -293,6 +275,7 @@ export function getVisibleElementsWithBounds({
 				canvasSize,
 				mediaAsset,
 				localTime,
+				transform: worldTransformAt({ element, time: currentTime, index }),
 			});
 			if (bounds) {
 				result.push({

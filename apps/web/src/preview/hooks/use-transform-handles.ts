@@ -18,11 +18,14 @@ export function useTransformHandles({
 	const viewport = usePreviewViewport();
 	const editor = useEditor();
 	const isShiftHeldRef = useShiftKey();
-	const selectedElements = useEditor((e) => e.selection.getSelectedElements());
-	const tracks = useEditor(
+	// Re-render when any of these change. The controller reads them live below:
+	// `depsRef` is only updated after a render, so values captured here would
+	// leave the handles one step behind the layer.
+	useEditor((e) => e.selection.getSelectedElements());
+	useEditor(
 		(e) => e.timeline.getPreviewTracks() ?? e.scenes.getActiveScene().tracks,
 	);
-	const currentTime = useEditor((e) => e.playback.getCurrentTime());
+	useEditor((e) => e.playback.getCurrentTime());
 	const mediaAssets = useEditor((e) => e.media.getAssets());
 	const canvasSize = useEditor(
 		(e) => e.project.getActive().settings.canvasSize,
@@ -33,9 +36,11 @@ export function useTransformHandles({
 			isShiftHeld: () => isShiftHeldRef.current,
 		},
 		scene: {
-			getSelectedElements: () => selectedElements,
-			getTracks: () => tracks,
-			getCurrentTime: () => currentTime,
+			getSelectedElements: () => editor.selection.getSelectedElements(),
+			getTracks: () =>
+				editor.timeline.getPreviewTracks() ??
+				editor.scenes.getActiveScene().tracks,
+			getCurrentTime: () => editor.playback.getCurrentTime(),
 			getMediaAssets: () => mediaAssets,
 			getCanvasSize: () => canvasSize,
 		},

@@ -1,4 +1,4 @@
-import type { SceneTracks, TimelineTrack } from "@/timeline";
+import type { SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
 import type { MediaAsset } from "@/media/types";
 import { RootNode } from "./nodes/root-node";
 import { VideoNode } from "./nodes/video-node";
@@ -15,9 +15,13 @@ import { DEFAULT_BACKGROUND_BLUR_INTENSITY } from "@/background/blur";
 import {
 	buildTransformFromParams,
 	readBlendModeFromParams,
+	readMotionBlurFromParams,
 	readOpacityFromParams,
 } from "@/rendering";
 
+import { NULL_GRAPHIC_ID } from "@/graphics";
+import type { ElementIndex } from "@/linking/links";
+import { indexElements, worldTransformAt } from "@/linking/resolve";
 import { computeTrackTransitionWindows } from "@/transitions/resolve";
 
 const PREVIEW_MAX_IMAGE_SIZE = 2048;
@@ -32,13 +36,31 @@ function getVisibleSortedElements({ track }: { track: TimelineTrack }) {
 		});
 }
 
+function buildMotionParams({
+	element,
+	index,
+}: {
+	element: TimelineElement;
+	index: ElementIndex<TimelineElement>;
+}) {
+	return {
+		motionBlur: readMotionBlurFromParams({ params: element.params }),
+		...(element.link && {
+			worldTransformAt: (time: number) =>
+				worldTransformAt({ element, time, index }),
+		}),
+	};
+}
+
 function buildTrackNodes({
 	tracks,
+	index,
 	mediaMap,
 	canvasSize,
 	isPreview,
 }: {
 	tracks: TimelineTrack[];
+	index: ElementIndex<TimelineElement>;
 	mediaMap: Map<string, MediaAsset>;
 	canvasSize: TCanvasSize;
 	isPreview?: boolean;
@@ -83,6 +105,7 @@ function buildTrackNodes({
 							trimEnd: element.trimEnd,
 							retime: element.retime,
 							transform: buildTransformFromParams({ params: element.params }),
+						...buildMotionParams({ element, index }),
 							animations: element.animations,
 							opacity: readOpacityFromParams({ params: element.params }),
 							blendMode: readBlendModeFromParams({ params: element.params }),
@@ -101,6 +124,7 @@ function buildTrackNodes({
 							trimStart: element.trimStart,
 							trimEnd: element.trimEnd,
 							transform: buildTransformFromParams({ params: element.params }),
+						...buildMotionParams({ element, index }),
 							animations: element.animations,
 							opacity: readOpacityFromParams({ params: element.params }),
 							blendMode: readBlendModeFromParams({ params: element.params }),
@@ -120,6 +144,7 @@ function buildTrackNodes({
 					new TextNode({
 						...element,
 						transform: buildTransformFromParams({ params: element.params }),
+						...buildMotionParams({ element, index }),
 						opacity: readOpacityFromParams({ params: element.params }),
 						blendMode: readBlendModeFromParams({ params: element.params }),
 						canvasCenter: { x: canvasSize.width / 2, y: canvasSize.height / 2 },
@@ -141,6 +166,7 @@ function buildTrackNodes({
 						trimStart: element.trimStart,
 						trimEnd: element.trimEnd,
 						transform: buildTransformFromParams({ params: element.params }),
+						...buildMotionParams({ element, index }),
 						animations: element.animations,
 						opacity: readOpacityFromParams({ params: element.params }),
 						blendMode: readBlendModeFromParams({ params: element.params }),
@@ -150,6 +176,10 @@ function buildTrackNodes({
 			}
 
 			if (element.type === "graphic") {
+				// Nulls are controllers: visible while editing, never in the result.
+				if (element.definitionId === NULL_GRAPHIC_ID && !isPreview) {
+					continue;
+				}
 				nodes.push(
 					new GraphicNode({
 						definitionId: element.definitionId,
@@ -159,6 +189,7 @@ function buildTrackNodes({
 						trimStart: element.trimStart,
 						trimEnd: element.trimEnd,
 						transform: buildTransformFromParams({ params: element.params }),
+						...buildMotionParams({ element, index }),
 						animations: element.animations,
 						opacity: readOpacityFromParams({ params: element.params }),
 						blendMode: readBlendModeFromParams({ params: element.params }),
@@ -251,6 +282,8 @@ export function buildScene({
 
 	const allNodes = buildTrackNodes({
 		tracks: orderedTracksBottomToTop,
+		// Hidden layers still count: other layers may follow them.
+		index: indexElements({ tracks }),
 		mediaMap,
 		canvasSize,
 		isPreview,

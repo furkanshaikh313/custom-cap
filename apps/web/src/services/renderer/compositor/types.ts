@@ -19,6 +19,7 @@ export type FrameItemDescriptor =
 			blendMode: BlendMode;
 			effectPassGroups: EffectPass[][];
 			mask: LayerMaskDescriptor | null;
+			motionBlur?: MotionBlurDescriptor;
 	  }
 	| {
 			type: "sceneEffect";
@@ -33,6 +34,16 @@ export type QuadTransformDescriptor = {
 	rotationDegrees: number;
 	flipX: boolean;
 	flipY: boolean;
+};
+
+export type MotionBlurDescriptor = {
+	samples: QuadTransformDescriptor[];
+	/**
+	 * "source": samples place the layer's own texture, so nothing is cropped at
+	 * the canvas edge. "layer": samples move the finished layer, for when the
+	 * blur has to come after a mask or chroma key.
+	 */
+	stage: "source" | "layer";
 };
 
 export type LayerMaskDescriptor = {

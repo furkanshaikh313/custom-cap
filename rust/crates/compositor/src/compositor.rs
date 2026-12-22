@@ -9,15 +9,19 @@ use crate::{
     BlendMode,
     frame::{
         EffectPassDescriptor, EffectUniformValueDescriptor, FrameDescriptor, FrameItemDescriptor,
-        LayerDescriptor,
+        LayerDescriptor, MotionBlurStage, QuadTransformDescriptor,
     },
     texture_pool::TexturePool,
     texture_store::TextureStore,
 };
 
 const LAYER_SHADER_SOURCE: &str = include_str!("shaders/layer.wgsl");
+const MOTION_BLUR_SHADER_SOURCE: &str = include_str!("shaders/motion_blur.wgsl");
 const BLEND_SHADER_SOURCE: &str = include_str!("shaders/blend.wgsl");
 const MASK_SHADER_SOURCE: &str = include_str!("shaders/mask.wgsl");
+
+/// Must match MAX_SAMPLES in shaders/motion_blur.wgsl.
+const MAX_MOTION_SAMPLES: usize = 64;
 
 pub struct RenderFrameOptions<'a, 'surface> {
     pub frame: &'a FrameDescriptor,
@@ -31,6 +35,7 @@ pub struct Compositor {
     masks: MaskFeatherPipeline,
     layer_uniform_bind_group_layout: wgpu::BindGroupLayout,
     layer_pipeline: wgpu::RenderPipeline,
+    motion_blur_pipeline: wgpu::RenderPipeline,
     blend_uniform_bind_group_layout: wgpu::BindGroupLayout,
     blend_pipeline: wgpu::RenderPipeline,
     mask_uniform_bind_group_layout: wgpu::BindGroupLayout,
@@ -58,6 +63,16 @@ struct LayerUniformBuffer {
     flip_x: f32,
     flip_y: f32,
     _padding: [f32; 2], // WebGL requires uniform buffer sizes to be multiples of 16 bytes (40 → 48)
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct MotionBlurUniformBuffer {
+    resolution: [f32; 2],
+    count: f32,
+    opacity: f32,
+    /// Two vec4s per sample: center + size, then rotation + flips.
+    samples: [[f32; 8]; MAX_MOTION_SAMPLES],
 }
 
 #[repr(C)]
@@ -199,6 +214,43 @@ impl Compositor {
             multiview_mask: None,
             cache: None,
         });
+        let motion_blur_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("compositor-motion-blur-shader"),
+            source: wgpu::ShaderSource::Wgsl(MOTION_BLUR_SHADER_SOURCE.into()),
+        });
+        let motion_blur_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("compositor-motion-blur-pipeline"),
+            layout: Some(&layer_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &fullscreen_shader,
+                entry_point: Some("vertex_main"),
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<[f32; 2]>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &[wgpu::VertexAttribute {
+                        format: wgpu::VertexFormat::Float32x2,
+                        offset: 0,
+                        shader_location: 0,
+                    }],
+                }],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &motion_blur_shader,
+                entry_point: Some("fragment_main"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: context.texture_format(),
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
         let blend_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("compositor-blend-pipeline"),
             layout: Some(&blend_pipeline_layout),
@@ -273,6 +325,7 @@ impl Compositor {
             masks: MaskFeatherPipeline::new(context),
             layer_uniform_bind_group_layout,
             layer_pipeline,
+            motion_blur_pipeline,
             blend_uniform_bind_group_layout,
             blend_pipeline,
             mask_uniform_bind_group_layout,
@@ -417,18 +470,35 @@ impl Compositor {
             }
         })?;
 
+        let motion_blur = layer
+            .motion_blur
+            .as_ref()
+            .filter(|motion_blur| !motion_blur.samples.is_empty());
+
         let mut current =
             self.texture_pool
                 .acquire(context, frame.width, frame.height, "compositor-layer");
-        self.render_source_to_texture(
-            context,
-            encoder,
-            source.texture(),
-            &current,
-            frame.width,
-            frame.height,
-            layer,
-        );
+        match motion_blur {
+            Some(motion_blur) if motion_blur.stage == MotionBlurStage::Source => self
+                .render_motion_blur(
+                    context,
+                    encoder,
+                    source.texture(),
+                    &current,
+                    frame,
+                    &motion_blur.samples,
+                    layer.opacity,
+                ),
+            _ => self.render_source_to_texture(
+                context,
+                encoder,
+                source.texture(),
+                &current,
+                frame.width,
+                frame.height,
+                layer,
+            ),
+        }
 
         if !layer.effect_pass_groups.is_empty() {
             current = self.apply_effect_groups(
@@ -477,6 +547,28 @@ impl Compositor {
                 frame.width,
                 frame.height,
             );
+        }
+
+        if let Some(motion_blur) = motion_blur
+            && motion_blur.stage == MotionBlurStage::Layer
+        {
+            let blurred = self.texture_pool.acquire(
+                context,
+                frame.width,
+                frame.height,
+                "compositor-motion-blur",
+            );
+            // The layer's opacity is already in `current`.
+            self.render_motion_blur(
+                context,
+                encoder,
+                &current,
+                &blurred,
+                frame,
+                &motion_blur.samples,
+                1.0,
+            );
+            current = blurred;
         }
 
         Ok(current)
@@ -571,6 +663,73 @@ impl Compositor {
         height: u32,
         layer: &LayerDescriptor,
     ) {
+        let uniforms = LayerUniformBuffer {
+            resolution: [width as f32, height as f32],
+            center: [layer.transform.center_x, layer.transform.center_y],
+            size: [layer.transform.width, layer.transform.height],
+            rotation_radians: layer.transform.rotation_degrees.to_radians(),
+            opacity: layer.opacity,
+            flip_x: if layer.transform.flip_x { 1.0 } else { 0.0 },
+            flip_y: if layer.transform.flip_y { 1.0 } else { 0.0 },
+            _padding: [0.0; 2],
+        };
+        self.draw_layer_quad(
+            context,
+            encoder,
+            source,
+            target,
+            &self.layer_pipeline,
+            bytemuck::bytes_of(&uniforms),
+        );
+    }
+
+    fn render_motion_blur(
+        &self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        source: &wgpu::Texture,
+        target: &wgpu::Texture,
+        frame: &FrameDescriptor,
+        samples: &[QuadTransformDescriptor],
+        opacity: f32,
+    ) {
+        let mut uniforms = MotionBlurUniformBuffer {
+            resolution: [frame.width as f32, frame.height as f32],
+            count: samples.len().min(MAX_MOTION_SAMPLES) as f32,
+            opacity,
+            samples: [[0.0; 8]; MAX_MOTION_SAMPLES],
+        };
+        for (packed, sample) in uniforms.samples.iter_mut().zip(samples) {
+            *packed = [
+                sample.center_x,
+                sample.center_y,
+                sample.width,
+                sample.height,
+                sample.rotation_degrees.to_radians(),
+                if sample.flip_x { 1.0 } else { 0.0 },
+                if sample.flip_y { 1.0 } else { 0.0 },
+                0.0,
+            ];
+        }
+        self.draw_layer_quad(
+            context,
+            encoder,
+            source,
+            target,
+            &self.motion_blur_pipeline,
+            bytemuck::bytes_of(&uniforms),
+        );
+    }
+
+    fn draw_layer_quad(
+        &self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        source: &wgpu::Texture,
+        target: &wgpu::Texture,
+        pipeline: &wgpu::RenderPipeline,
+        uniforms: &[u8],
+    ) {
         let source_view = source.create_view(&wgpu::TextureViewDescriptor::default());
         let target_view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let source_bind_group = context
@@ -594,16 +753,7 @@ impl Compositor {
                 .device()
                 .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("compositor-layer-uniform-buffer"),
-                    contents: bytemuck::bytes_of(&LayerUniformBuffer {
-                        resolution: [width as f32, height as f32],
-                        center: [layer.transform.center_x, layer.transform.center_y],
-                        size: [layer.transform.width, layer.transform.height],
-                        rotation_radians: layer.transform.rotation_degrees.to_radians(),
-                        opacity: layer.opacity,
-                        flip_x: if layer.transform.flip_x { 1.0 } else { 0.0 },
-                        flip_y: if layer.transform.flip_y { 1.0 } else { 0.0 },
-                        _padding: [0.0; 2],
-                    }),
+                    contents: uniforms,
                     usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 });
         let uniform_bind_group = context
@@ -634,7 +784,7 @@ impl Compositor {
                 timestamp_writes: None,
                 multiview_mask: None,
             });
-            render_pass.set_pipeline(&self.layer_pipeline);
+            render_pass.set_pipeline(pipeline);
             render_pass.set_vertex_buffer(0, context.fullscreen_quad().slice(..));
             render_pass.set_bind_group(0, &source_bind_group, &[]);
             render_pass.set_bind_group(1, &uniform_bind_group, &[]);

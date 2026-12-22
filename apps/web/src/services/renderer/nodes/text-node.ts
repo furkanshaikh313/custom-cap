@@ -16,6 +16,8 @@ export type TextNodeParams = TextElement & {
 	canvasCenter: { x: number; y: number };
 	canvasHeight: number;
 	textBaseline?: CanvasTextBaseline;
+	worldTransformAt?: (time: number) => Transform;
+	motionBlur?: number;
 };
 
 export interface ResolvedTextNodeState {
@@ -24,6 +26,8 @@ export interface ResolvedTextNodeState {
 	textColor: string;
 	backgroundColor: string;
 	effectPasses: EffectPass[][];
+	/** Poses to average for motion blur. Null when off or when the layer is still. */
+	motion: Transform[] | null;
 	measuredText: MeasuredTextElement;
 }
 

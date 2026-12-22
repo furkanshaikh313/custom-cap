@@ -4,6 +4,7 @@ import { buildDefaultParamValues } from "@/params/registry";
 import type { ParamValues } from "@/params";
 import { graphicsRegistry } from "./registry";
 import {
+	NULL_GRAPHIC_ID,
 	registerDefaultGraphics,
 	ellipseGraphicDefinition,
 	polygonGraphicDefinition,
@@ -141,6 +142,7 @@ export function buildGraphicPreviewUrl({
 
 export {
 	DEFAULT_GRAPHIC_SOURCE_SIZE,
+	NULL_GRAPHIC_ID,
 	ellipseGraphicDefinition,
 	graphicsRegistry,
 	polygonGraphicDefinition,

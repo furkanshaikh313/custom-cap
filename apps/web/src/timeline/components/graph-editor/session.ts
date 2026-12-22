@@ -6,6 +6,7 @@ import {
 	updateScalarKeyframeCurve,
 } from "@/animation";
 import { getChannelsFromData } from "@/animation/channel-data";
+import type { SegmentEasing } from "@/animation/easing";
 import { isScalarChannel } from "@/animation/interpolation";
 import type {
 	AnimationPath,
@@ -53,6 +54,8 @@ export interface GraphEditorResolvedSegment {
 	context: ScalarGraphKeyframeContext;
 	allContexts: ScalarGraphKeyframeContext[];
 	cubicBezier: NormalizedCubicBezier;
+	/** Set when the segment uses a bounce, elastic, overshoot or steps ease. */
+	easing: SegmentEasing | null;
 	referenceSpanValue: number;
 }
 
@@ -75,6 +78,7 @@ export interface GraphEditorReadyState extends GraphEditorBaseSelectionState {
 	element: TimelineElement;
 	segments: GraphEditorResolvedSegment[];
 	cubicBezier: NormalizedCubicBezier;
+	easing: SegmentEasing | null;
 }
 
 export type GraphEditorSelectionState =
@@ -441,6 +445,10 @@ function resolveSegmentForOption({
 			context: option.context,
 			allContexts: option.allContexts,
 			cubicBezier,
+			easing:
+				option.context.keyframe.segmentToNext === "linear"
+					? (option.context.keyframe.easing ?? null)
+					: null,
 			referenceSpanValue,
 		},
 	};
@@ -606,6 +614,7 @@ export function resolveGraphEditorSelectionState({
 		element: selectedElement.element,
 		segments,
 		cubicBezier: primarySegment.cubicBezier,
+		easing: primarySegment.easing,
 	};
 }
 
@@ -628,6 +637,7 @@ export function buildGraphEditorCurvePatches({
 				keyframeId: context.keyframe.id,
 				patch: {
 					segmentToNext: "linear",
+					easing: null,
 					rightHandle: null,
 				},
 			},
@@ -655,6 +665,7 @@ export function buildGraphEditorCurvePatches({
 			keyframeId: context.keyframe.id,
 			patch: {
 				segmentToNext: "bezier",
+				easing: null,
 				rightHandle: handles.rightHandle,
 			},
 		},
@@ -665,6 +676,45 @@ export function buildGraphEditorCurvePatches({
 			},
 		},
 	];
+}
+
+export function buildSegmentEasingPatches({
+	context,
+	easing,
+}: {
+	context: ScalarGraphKeyframeContext;
+	easing: SegmentEasing;
+}): GraphEditorCurvePatch[] {
+	if (!context.nextKey) return [];
+	return [
+		{
+			keyframeId: context.keyframe.id,
+			patch: { segmentToNext: "linear", easing, rightHandle: null },
+		},
+		{ keyframeId: context.nextKey.id, patch: { leftHandle: null } },
+	];
+}
+
+export function applySegmentEasingPreview({
+	animations,
+	context,
+	easing,
+}: {
+	animations: ElementAnimations | undefined;
+	context: ScalarGraphKeyframeContext;
+	easing: SegmentEasing;
+}): ElementAnimations | undefined {
+	return buildSegmentEasingPatches({ context, easing }).reduce(
+		(next, { keyframeId, patch }) =>
+			updateScalarKeyframeCurve({
+				animations: next,
+				propertyPath: context.propertyPath,
+				componentKey: context.componentKey,
+				keyframeId,
+				patch,
+			}),
+		animations,
+	);
 }
 
 export function applyGraphEditorCurvePreview({

@@ -19,6 +19,10 @@ export interface VisualNodeParams {
 	masks?: Mask[];
 	/** Transition windows that extend and modulate this clip around its cuts. */
 	transitions?: TransitionWindow[];
+	/** Set for layers that follow another one: their place on the canvas at a timeline time. */
+	worldTransformAt?: (time: number) => Transform;
+	/** How long the shutter stays open, as a percentage of a frame. */
+	motionBlur?: number;
 }
 
 export interface ResolvedVisualNodeState {
@@ -26,6 +30,8 @@ export interface ResolvedVisualNodeState {
 	transform: Transform;
 	opacity: number;
 	effectPasses: EffectPass[][];
+	/** Poses to average for motion blur. Null when off or when the layer is still. */
+	motion: Transform[] | null;
 }
 
 export interface ResolvedVisualSourceNodeState extends ResolvedVisualNodeState {

@@ -25,7 +25,7 @@ import {
 import { DEFAULTS } from "@/timeline/defaults";
 import type { MediaType } from "@/media/types";
 import { buildDefaultEffectInstance } from "@/effects";
-import { buildDefaultGraphicInstance } from "@/graphics";
+import { buildDefaultGraphicInstance, NULL_GRAPHIC_ID } from "@/graphics";
 import type { ParamValues } from "@/params";
 import {
 	buildDefaultParamValues,
@@ -201,6 +201,10 @@ export function buildGraphicElement({
 			base: {
 				...buildDefaultElementParams({ type: "graphic" }),
 				...instance.params,
+				// Full size would cover the canvas and catch every click.
+				...(definitionId === NULL_GRAPHIC_ID
+					? { "transform.scaleX": 0.2, "transform.scaleY": 0.2 }
+					: {}),
 			},
 			overrides: params,
 		}),

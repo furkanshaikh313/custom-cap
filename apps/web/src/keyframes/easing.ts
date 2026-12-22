@@ -37,7 +37,7 @@ export function getSelectedQuickEasing({
 		tracks: editor.scenes.getActiveScene().tracks,
 		selectedKeyframes,
 	});
-	if (state.status !== "ready") return null;
+	if (state.status !== "ready" || state.easing) return null;
 	for (const easing of QUICK_EASINGS) {
 		const curve = getQuickEasingCurve(easing.id);
 		if (

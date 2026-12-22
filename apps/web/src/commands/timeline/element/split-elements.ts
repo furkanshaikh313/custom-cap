@@ -8,6 +8,8 @@ import { generateUUID } from "@/utils/id";
 import { EditorCore } from "@/core";
 import { isRetimableElement } from "@/timeline";
 import { splitAnimationsAtTime } from "@/animation";
+import { renameLinkIds } from "@/linking/links";
+import { mapSceneElements } from "@/linking/resolve";
 import { getSourceSpanAtClipTime, splitRetimeAtClipTime } from "@/retime";
 import {
 	addMediaTime,
@@ -46,6 +48,8 @@ export class SplitElementsCommand extends Command {
 		const editor = EditorCore.getInstance();
 		this.savedState = editor.scenes.getActiveScene().tracks;
 		this.rightSideElements = [];
+		// Trimming away the left half gives the layer a new id.
+		const renamed = new Map<string, string>();
 
 		const splitTrack = <
 			TTrack extends { id: string; elements: TimelineElement[] },
@@ -145,6 +149,7 @@ export class SplitElementsCommand extends Command {
 					];
 				} else if (this.retainSide === "right") {
 					const newId = generateUUID();
+					renamed.set(element.id, newId);
 					this.rightSideElements.push({
 						trackId: track.id,
 						elementId: newId,
@@ -175,6 +180,7 @@ export class SplitElementsCommand extends Command {
 							trimEnd: leftTrimEnd,
 							name: `${element.name} (left)`,
 							animations: leftAnimations,
+							continuesInto: secondElementId,
 							...(retimeRef !== undefined ? { retime: splitRetime.left } : {}),
 						},
 						{
@@ -203,7 +209,14 @@ export class SplitElementsCommand extends Command {
 			audio: this.savedState.audio.map((track) => splitTrack(track)),
 		};
 
-		editor.timeline.updateTracks(updatedTracks);
+		editor.timeline.updateTracks(
+			renamed.size > 0
+				? mapSceneElements({
+						tracks: updatedTracks,
+						update: (element) => renameLinkIds({ element, renamed }),
+					})
+				: updatedTracks,
+		);
 
 		if (this.rightSideElements.length > 0) {
 			return createElementSelectionResult(this.rightSideElements);

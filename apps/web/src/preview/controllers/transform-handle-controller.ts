@@ -18,14 +18,17 @@ import {
 } from "@/preview/preview-snap";
 import { isVisualElement } from "@/timeline/element-utils";
 import {
-	getElementLocalTime,
 	hasKeyframesForPath,
 	setChannel,
 } from "@/animation";
 import type { ElementAnimations } from "@/animation/types";
 import type { ParamValues } from "@/params";
-import { buildTransformFromParams, type Transform } from "@/rendering";
-import { resolveTransformAtTime } from "@/rendering/animation-values";
+import {
+	createLinkConverter,
+	ownTransformAt,
+	transformToParams,
+} from "@/linking/resolve";
+import type { Transform } from "@/rendering";
 import type {
 	ElementRef,
 	SceneTracks,
@@ -47,7 +50,9 @@ interface CornerScaleSession extends CapturedPointerState {
 	readonly corner: Corner;
 	readonly trackId: string;
 	readonly elementId: string;
+	/** On the canvas, including anything the layer follows. */
 	readonly initialTransform: Transform;
+	readonly toOwn: (world: Transform) => Transform;
 	readonly initialParams: ParamValues;
 	readonly initialDistance: number;
 	readonly initialBoundsCx: number;
@@ -63,7 +68,9 @@ interface EdgeScaleSession extends CapturedPointerState {
 	readonly edge: Edge;
 	readonly trackId: string;
 	readonly elementId: string;
+	/** On the canvas, including anything the layer follows. */
 	readonly initialTransform: Transform;
+	readonly toOwn: (world: Transform) => Transform;
 	readonly initialParams: ParamValues;
 	readonly initialBoundsCx: number;
 	readonly initialBoundsCy: number;
@@ -78,7 +85,9 @@ interface RotationSession extends CapturedPointerState {
 	readonly kind: "rotation";
 	readonly trackId: string;
 	readonly elementId: string;
+	/** On the canvas, including anything the layer follows. */
 	readonly initialTransform: Transform;
+	readonly toOwn: (world: Transform) => Transform;
 	readonly initialParams: ParamValues;
 	readonly initialAngle: number;
 	readonly initialBoundsCx: number;
@@ -98,7 +107,9 @@ interface VisualSelectionContext {
 	readonly elementId: string;
 	readonly element: VisualElement;
 	readonly bounds: ElementBounds;
+	/** On the canvas, including anything the layer follows. */
 	readonly resolvedTransform: Transform;
+	readonly toOwn: (world: Transform) => Transform;
 }
 
 export interface PreviewViewportAdapter {
@@ -373,6 +384,7 @@ export class TransformHandleController {
 			trackId: context.trackId,
 			elementId: context.elementId,
 			initialTransform: context.resolvedTransform,
+			toOwn: context.toOwn,
 			initialParams: context.element.params,
 			initialDistance: getCornerDistance({
 				bounds: context.bounds,
@@ -415,6 +427,7 @@ export class TransformHandleController {
 			trackId: context.trackId,
 			elementId: context.elementId,
 			initialTransform: context.resolvedTransform,
+			toOwn: context.toOwn,
 			initialParams: context.element.params,
 			initialAngle,
 			initialBoundsCx: context.bounds.cx,
@@ -453,6 +466,7 @@ export class TransformHandleController {
 			trackId: context.trackId,
 			elementId: context.elementId,
 			initialTransform: context.resolvedTransform,
+			toOwn: context.toOwn,
 			initialParams: context.element.params,
 			initialBoundsCx: context.bounds.cx,
 			initialBoundsCy: context.bounds.cy,
@@ -556,10 +570,11 @@ export class TransformHandleController {
 		if (!selectedWithBounds) return null;
 		if (!isVisualElement(selectedWithBounds.element)) return null;
 
-		const localTime = getElementLocalTime({
-			timelineTime: this.deps.scene.getCurrentTime(),
-			elementStartTime: selectedWithBounds.element.startTime,
-			elementDuration: selectedWithBounds.element.duration,
+		const time = this.deps.scene.getCurrentTime();
+		const { toWorld, toOwn } = createLinkConverter({
+			element: selectedWithBounds.element,
+			time,
+			tracks: this.deps.scene.getTracks(),
 		});
 
 		return {
@@ -567,13 +582,10 @@ export class TransformHandleController {
 			elementId: selectedWithBounds.elementId,
 			element: selectedWithBounds.element,
 			bounds: selectedWithBounds.bounds,
-			resolvedTransform: resolveTransformAtTime({
-				baseTransform: buildTransformFromParams({
-					params: selectedWithBounds.element.params,
-				}),
-				animations: selectedWithBounds.element.animations,
-				localTime,
-			}),
+			resolvedTransform: toWorld(
+				ownTransformAt({ element: selectedWithBounds.element, time }),
+			),
+			toOwn,
 		};
 	}
 
@@ -617,9 +629,9 @@ export class TransformHandleController {
 				trackId: session.trackId,
 				elementId: session.elementId,
 				updates: {
-					params: buildParamsWithTransform({
+					params: transformToParams({
 						params: session.initialParams,
-						transform: {
+						transform: session.toOwn({
 							...session.initialTransform,
 							scaleX: clampScaleNonZero(
 								session.initialTransform.scaleX * snappedScale,
@@ -627,7 +639,7 @@ export class TransformHandleController {
 							scaleY: clampScaleNonZero(
 								session.initialTransform.scaleY * snappedScale,
 							),
-						},
+						}),
 					}),
 					...(session.shouldClearScaleAnimation && {
 						animations: session.animationsWithoutScale,
@@ -711,9 +723,9 @@ export class TransformHandleController {
 				trackId: session.trackId,
 				elementId: session.elementId,
 				updates: {
-					params: buildParamsWithTransform({
+					params: transformToParams({
 						params: session.initialParams,
-						transform: {
+						transform: session.toOwn({
 							...session.initialTransform,
 							scaleX:
 								session.edge === "right" || session.edge === "left"
@@ -723,7 +735,7 @@ export class TransformHandleController {
 								session.edge === "bottom"
 									? ySnap.snappedScale
 									: session.initialTransform.scaleY,
-						},
+						}),
 					}),
 					...(session.shouldClearScaleAnimation && {
 						animations: session.animationsWithoutScale,
@@ -757,32 +769,15 @@ export class TransformHandleController {
 				trackId: session.trackId,
 				elementId: session.elementId,
 				updates: {
-					params: buildParamsWithTransform({
+					params: transformToParams({
 						params: session.initialParams,
-						transform: {
+						transform: session.toOwn({
 							...session.initialTransform,
 							rotate: snappedRotation,
-						},
+						}),
 					}),
 				},
 			},
 		]);
 	}
-}
-
-function buildParamsWithTransform({
-	params,
-	transform,
-}: {
-	params: ParamValues;
-	transform: Transform;
-}): ParamValues {
-	return {
-		...params,
-		"transform.positionX": transform.position.x,
-		"transform.positionY": transform.position.y,
-		"transform.scaleX": transform.scaleX,
-		"transform.scaleY": transform.scaleY,
-		"transform.rotate": transform.rotate,
-	};
 }
