@@ -12,12 +12,17 @@ interface CommandHistoryEntry {
 	selectionOverride?: EditorSelectionSnapshot;
 	/** The group that was open, since commands only know the open timeline. */
 	groupPath: GroupPath;
+	/** The timeline it left behind. Unknown for commands that were only recorded. */
+	outcome?: { sceneId: string; tracks: SceneTracks };
 }
+
+/** What one undo takes back. Usually a single command. */
+type HistoryStep = CommandHistoryEntry[];
 
 export class CommandManager {
 	public isRippleEnabled = false;
-	private history: CommandHistoryEntry[] = [];
-	private redoStack: CommandHistoryEntry[] = [];
+	private history: HistoryStep[] = [];
+	private redoStack: HistoryStep[] = [];
 	private reactors: Array<() => void> = [];
 
 	constructor(private editor: EditorCore) {}
@@ -32,23 +37,50 @@ export class CommandManager {
 		this.applyRippleIfEnabled({ beforeTracks });
 		const selectionOverride = this.applySelectionOverride(result);
 		this.runReactors();
-		this.history.push({
-			command,
-			previousSelection,
-			selectionOverride,
-			groupPath,
-		});
+		this.history.push([
+			{
+				command,
+				previousSelection,
+				selectionOverride,
+				groupPath,
+				outcome: this.getOutcome(),
+			},
+		]);
 		this.redoStack = [];
 		return command;
 	}
 
 	push({ command }: { command: Command }): void {
-		this.history.push({
-			command,
-			previousSelection: this.getSelectionSnapshot(),
-			groupPath: this.editor.scenes.getGroupPath(),
-		});
+		this.history.push([
+			{
+				command,
+				previousSelection: this.getSelectionSnapshot(),
+				groupPath: this.editor.scenes.getGroupPath(),
+			},
+		]);
 		this.redoStack = [];
+	}
+
+	/**
+	 * Makes everything done while `run` is busy a single undo step. If it fails,
+	 * what it did so far is taken back.
+	 */
+	async transaction<T>(run: () => Promise<T>): Promise<T> {
+		const last = this.history.at(-1);
+		// Undoing or switching projects meanwhile can remove the place it started.
+		const takeSteps = (): HistoryStep[] => {
+			const start = last ? this.history.indexOf(last) + 1 : 0;
+			return last && start === 0 ? [] : this.history.splice(start);
+		};
+		try {
+			const result = await run();
+			const steps = takeSteps();
+			if (steps.length > 0) this.history.push(steps.flat());
+			return result;
+		} catch (error) {
+			this.undoStep(takeSteps().flat());
+			throw error;
+		}
 	}
 
 	registerReactor(reactor: () => void): void {
@@ -56,11 +88,16 @@ export class CommandManager {
 	}
 
 	undo(): void {
-		if (this.history.length === 0) return;
-		const entry = this.history.pop();
-		if (entry) openGroupPath({ editor: this.editor, path: entry.groupPath });
-		entry?.command.undo();
-		if (entry) {
+		const step = this.history.pop();
+		if (!step) return;
+		this.undoStep(step);
+		this.redoStack.push(step);
+	}
+
+	private undoStep(step: HistoryStep): void {
+		for (const entry of [...step].reverse()) {
+			openGroupPath({ editor: this.editor, path: entry.groupPath });
+			entry.command.undo();
 			// Only restore selection for commands that explicitly changed it.
 			// Commands without selection intent leave selection untouched,
 			// preserving any UI-driven selection changes (clicks, box select)
@@ -71,16 +108,16 @@ export class CommandManager {
 					snapshot: entry.previousSelection,
 				});
 			}
-			this.redoStack.push(entry);
 		}
 	}
 
 	redo(): void {
-		if (this.redoStack.length === 0) return;
-		const entry = this.redoStack.pop();
-		if (!entry) {
-			return;
-		}
+		const step = this.redoStack.pop();
+		if (!step) return;
+		this.history.push(step.map((entry) => this.redoEntry(entry)));
+	}
+
+	private redoEntry(entry: CommandHistoryEntry): CommandHistoryEntry {
 		openGroupPath({ editor: this.editor, path: entry.groupPath });
 
 		const beforeTracks = this.isRippleEnabled
@@ -89,15 +126,11 @@ export class CommandManager {
 		const previousSelection = this.getSelectionSnapshot();
 		const result = entry.command.redo();
 		this.applyRippleIfEnabled({ beforeTracks });
-		const selectionOverride = this.applySelectionOverride(result);
+		const selectionOverride =
+			this.restoreOutcome(entry) ?? this.applySelectionOverride(result);
 		this.runReactors();
 
-		this.history.push({
-			command: entry.command,
-			previousSelection,
-			selectionOverride,
-			groupPath: entry.groupPath,
-		});
+		return { ...entry, previousSelection, selectionOverride };
 	}
 
 	canUndo(): boolean {
@@ -111,6 +144,30 @@ export class CommandManager {
 	clear(): void {
 		this.history = [];
 		this.redoStack = [];
+	}
+
+	private getOutcome(): CommandHistoryEntry["outcome"] {
+		const scene = this.editor.scenes.getActiveSceneOrNull();
+		return scene ? { sceneId: scene.id, tracks: scene.tracks } : undefined;
+	}
+
+	/**
+	 * Many commands make up new ids every time they run. The steps after them
+	 * need the ones from the first time.
+	 */
+	private restoreOutcome({
+		outcome,
+		selectionOverride,
+	}: CommandHistoryEntry): EditorSelectionSnapshot | undefined {
+		const scene = this.editor.scenes.getActiveSceneOrNull();
+		if (!outcome || scene?.id !== outcome.sceneId) return undefined;
+		if (scene.tracks !== outcome.tracks) {
+			this.editor.timeline.updateTracks(outcome.tracks);
+		}
+		if (selectionOverride) {
+			this.editor.selection.restoreSnapshot({ snapshot: selectionOverride });
+		}
+		return selectionOverride;
 	}
 
 	private getSelectionSnapshot(): EditorSelectionSnapshot {

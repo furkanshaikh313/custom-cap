@@ -34,6 +34,36 @@ function isStylable(element: TimelineElement): element is StylableElement {
 	);
 }
 
+/** Null for elements without a look of their own. */
+export function getLayerStyle(element: TimelineElement): LayerStyle | null {
+	if (!isStylable(element)) return null;
+	return readLayerStyle(
+		element.type === "graphic"
+			? {
+					...element,
+					// Shapes saved by older versions don't have every setting.
+					params: {
+						...buildDefaultGraphicInstance({
+							definitionId: element.definitionId,
+						}).params,
+						...element.params,
+					},
+				}
+			: element,
+	);
+}
+
+/** The changes that give an element a copied look, or null if it can't have one. */
+export function buildLayerStylePatch({
+	element,
+	style,
+}: {
+	element: TimelineElement;
+	style: LayerStyle;
+}): Partial<TimelineElement> | null {
+	return isStylable(element) ? applyLayerStyle({ layer: element, style }) : null;
+}
+
 export class ClipboardManager {
 	private entry: ClipboardEntry | null = null;
 	/** Kept apart from `entry`, so copying a style keeps the copied layers. */
@@ -87,21 +117,7 @@ export class ClipboardManager {
 	copyStyle(): boolean {
 		const [first] = this.getStylableSelection();
 		if (!first) return false;
-		const { element } = first;
-		this.style = readLayerStyle(
-			element.type === "graphic"
-				? {
-						...element,
-						// Shapes saved by older versions don't have every setting.
-						params: {
-							...buildDefaultGraphicInstance({
-								definitionId: element.definitionId,
-							}).params,
-							...element.params,
-						},
-					}
-				: element,
-		);
+		this.style = getLayerStyle(first.element);
 		this.notify();
 		return true;
 	}

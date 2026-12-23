@@ -15,6 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useEditor } from "@/editor/use-editor";
+import { EditorApiButton } from "@/editor-api/components/editor-api-button";
 import { useProjectsStore } from "./store";
 import type {
 	TProjectMetadata,
@@ -188,6 +189,7 @@ function ProjectsHeader() {
 
 				<div className="flex items-center gap-3 md:gap-4">
 					<SearchBar className="hidden md:block" />
+					<EditorApiButton />
 					<OpenProjectFileButton />
 					<NewProjectButton />
 				</div>

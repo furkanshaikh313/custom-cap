@@ -27,6 +27,8 @@ const webEnvSchema = z.object({
 	// music / sound effects library uses Openverse's small anonymous allowance.
 	OPENVERSE_CLIENT_ID: z.string().optional(),
 	OPENVERSE_CLIENT_SECRET: z.string().optional(),
+	// "on" makes the editor API available outside development (see docs/EDITOR_API.md).
+	EDITOR_API: z.string().optional(),
 });
 
 export type WebEnv = z.infer<typeof webEnvSchema>;

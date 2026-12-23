@@ -21,6 +21,7 @@ import { customFonts } from "@/fonts/custom-fonts";
 import type { TBackground } from "@/project/types";
 import { wasmCompositor } from "@/services/renderer/compositor/wasm-compositor";
 import { downloadBlob, toFileName } from "@/utils/browser";
+import type { MediaTime } from "@/wasm";
 
 type SnapshotResult =
 	| { success: true; blob: Blob; filename: string }
@@ -110,13 +111,14 @@ export class RendererManager {
 		}
 	}
 
-	private async createSnapshot({
+	/** Draws one frame as a PNG: the one at the playhead unless a time is given. */
+	async createSnapshot({
+		time = this.editor.playback.getCurrentTime(),
 		shortSide,
 		transparent,
-	}: Pick<
-		ExportOptions,
-		"shortSide" | "transparent"
-	> = {}): Promise<SnapshotResult> {
+	}: Pick<ExportOptions, "shortSide" | "transparent"> & {
+		time?: MediaTime;
+	} = {}): Promise<SnapshotResult> {
 		try {
 			const activeProject = this.editor.project.getActive();
 
@@ -139,7 +141,7 @@ export class RendererManager {
 				background: transparent ? NO_BACKGROUND : background,
 			});
 			const renderTime = Math.min(
-				this.editor.playback.getCurrentTime(),
+				time,
 				this.editor.timeline.getLastFrameTime(),
 			);
 

@@ -12,3 +12,6 @@
 next-env.d.ts
 
 *.tsbuildinfo
+
+# Address and key of the running editor API
+.editor-api.json

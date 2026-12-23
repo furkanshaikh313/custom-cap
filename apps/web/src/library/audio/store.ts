@@ -6,7 +6,7 @@ import { EditorCore } from "@/core";
 import { collectElementsDeep } from "@/groups/tree";
 import { buildLibraryAudioElement } from "@/timeline/element-utils";
 import type { LibraryCredit, SceneTracks } from "@/timeline";
-import { mediaTimeFromSeconds } from "@/wasm";
+import { mediaTimeFromSeconds, type MediaTime } from "@/wasm";
 import type { LibraryAudioItem, LibraryAudioKind } from "./types";
 
 const FAVOURITES_KEY = "opencut.library-audio-favourites";
@@ -73,7 +73,32 @@ export function toCredit(item: LibraryAudioItem): LibraryCredit {
 	};
 }
 
-async function fetchPage(kind: LibraryAudioKind, query: string, page: number) {
+/** Downloads a track and makes a clip of it. */
+export async function buildLibraryClip({
+	item,
+	startTime,
+}: {
+	item: LibraryAudioItem;
+	startTime: MediaTime;
+}) {
+	const response = await fetch(item.url);
+	if (!response.ok) throw new Error(`Download failed (${response.status})`);
+	const audioContext = new AudioContext();
+	const buffer = await audioContext.decodeAudioData(await response.arrayBuffer());
+	void audioContext.close();
+	return {
+		...buildLibraryAudioElement({
+			sourceUrl: item.url,
+			name: item.title,
+			duration: mediaTimeFromSeconds({ seconds: buffer.duration }),
+			startTime,
+			buffer,
+		}),
+		credit: toCredit(item),
+	};
+}
+
+export async function fetchPage(kind: LibraryAudioKind, query: string, page: number) {
 	const params = new URLSearchParams({ q: query, kind, page: String(page) });
 	const response = await fetch(`/api/library/audio?${params}`);
 	const body = await response.json().catch(() => ({}));
@@ -181,21 +206,10 @@ export const useLibraryAudioStore = create<LibraryAudioState>()((set, get) => ({
 		set({ addingId: item.id });
 		try {
 			const editor = EditorCore.getInstance();
-			const response = await fetch(item.url);
-			if (!response.ok) throw new Error(`Download failed (${response.status})`);
-			const audioContext = new AudioContext();
-			const buffer = await audioContext.decodeAudioData(await response.arrayBuffer());
-			void audioContext.close();
-			const element = {
-				...buildLibraryAudioElement({
-					sourceUrl: item.url,
-					name: item.title,
-					duration: mediaTimeFromSeconds({ seconds: buffer.duration }),
-					startTime: editor.playback.getCurrentTime(),
-					buffer,
-				}),
-				credit: toCredit(item),
-			};
+			const element = await buildLibraryClip({
+				item,
+				startTime: editor.playback.getCurrentTime(),
+			});
 			editor.timeline.insertElement({ placement: { mode: "auto", trackType: "audio" }, element });
 			return true;
 		} catch (error) {

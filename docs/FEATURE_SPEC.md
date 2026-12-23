@@ -359,3 +359,15 @@ Original work; not compared with Alight Motion (see Phase 5).
   opening a project file, also a damaged one. Not checked: cancelling an image export, removing a font,
   renaming a saved element, saving a sound on its own, WOFF2, and very large files.
 - The GPU engine changed: rebuild and copy the WASM package (see the build note above).
+
+### 2026-12-23: Editor API
+- Programs on this computer can work on the open project, live in the browser tab: 80 commands for media, clips,
+  text, shapes, effects, masks, transitions, keyframes, speed, groups, camera, audio, captions, scenes,
+  projects, still frames and exports. Off until the plug button at the top turns it on. Guide:
+  `docs/EDITOR_API.md`; code: `editor-api/`, `app/api/editor/`, `scripts/editor.ts`.
+- A batch of commands is one undo step, and is taken back as a whole if part of it fails.
+- Fixed on the way (older bug): redo gave added clips, halves of splits and tracks new ids, so later steps in the
+  history could no longer find them. Redo now brings back exactly what was there.
+- Verified in the browser: every command against a test project, refusals, taking back failed batches,
+  noticing and undoing an edit made by hand, a second tab taking over, reloads and cancelled exports. Not
+  checked: production builds, very large files, and other browsers than the built-in Chromium one.
