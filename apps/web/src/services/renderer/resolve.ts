@@ -62,16 +62,20 @@ type ResolveContext = {
 	cameraAt: ReturnType<CameraLookup>;
 	/** Stands for this render, also inside groups. */
 	pass: object;
+	/** Rather a small frame that is close than waiting for the exact one. */
+	isScrubbing: boolean;
 };
 
 export async function resolveRenderTree({
 	node,
 	renderer,
 	time,
+	isScrubbing = false,
 }: {
 	node: AnyBaseNode;
 	renderer: CanvasRenderer;
 	time: number;
+	isScrubbing?: boolean;
 }): Promise<void> {
 	await resolveNode({
 		node,
@@ -83,6 +87,7 @@ export async function resolveRenderTree({
 					? (node.params.cameraLookup?.(time) ?? null)
 					: null,
 			pass: {},
+			isScrubbing,
 		},
 	});
 }
@@ -422,6 +427,24 @@ function getActiveClipTime({
 	return Math.max(0, Math.min(params.duration - 1, clipTime));
 }
 
+function getVideoFrame({
+	node,
+	sourceTimeTicks,
+	context,
+}: {
+	node: VideoNode | BlurBackgroundNode;
+	sourceTimeTicks: number;
+	context: ResolveContext;
+}) {
+	const { mediaId, file } = node.params;
+	const time = mediaTimeToSeconds({
+		time: roundMediaTime({ time: sourceTimeTicks }),
+	});
+	return context.isScrubbing
+		? videoCache.getScrubFrameAt({ mediaId, file, time })
+		: videoCache.getFrameAt({ mediaId, file, time, pass: context.pass });
+}
+
 async function resolveVideoNode({
 	node,
 	context,
@@ -440,12 +463,7 @@ async function resolveVideoNode({
 			clipTime,
 			retime: node.params.retime,
 		});
-	const frame = await videoCache.getFrameAt({
-		mediaId: node.params.mediaId,
-		file: node.params.file,
-		time: mediaTimeToSeconds({ time: roundMediaTime({ time: sourceTimeTicks }) }),
-		pass: context.pass,
-	});
+	const frame = await getVideoFrame({ node, sourceTimeTicks, context });
 	if (!frame) {
 		return null;
 	}
@@ -585,6 +603,7 @@ async function resolveGroupNode({
 		time,
 		cameraAt: params.cameraLookup(time),
 		pass: context.pass,
+		isScrubbing: context.isScrubbing,
 	};
 	await Promise.all(
 		[...params.content, ...(params.matte?.nodes ?? [])].map((child) =>
@@ -753,12 +772,7 @@ async function resolveBackdropSource({
 				clipTime,
 				retime: node.params.retime,
 			});
-		const frame = await videoCache.getFrameAt({
-			mediaId: node.params.mediaId,
-			file: node.params.file,
-			time: mediaTimeToSeconds({ time: roundMediaTime({ time: sourceTimeTicks }) }),
-		pass: context.pass,
-		});
+		const frame = await getVideoFrame({ node, sourceTimeTicks, context });
 		if (!frame) {
 			return null;
 		}

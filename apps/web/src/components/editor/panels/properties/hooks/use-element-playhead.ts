@@ -1,4 +1,4 @@
-import { useEditor } from "@/editor/use-editor";
+import { usePlayheadTime } from "@/editor/use-playhead-time";
 import { getElementLocalTime } from "@/animation";
 import { addMediaTime, mediaTime, type MediaTime } from "@/wasm";
 
@@ -9,7 +9,7 @@ export function useElementPlayhead({
 	startTime: MediaTime;
 	duration: MediaTime;
 }) {
-	const playheadTime = useEditor((editor) => editor.playback.getCurrentTime());
+	const playheadTime = usePlayheadTime();
 	const localTime = mediaTime({
 		ticks: getElementLocalTime({
 			timelineTime: playheadTime,

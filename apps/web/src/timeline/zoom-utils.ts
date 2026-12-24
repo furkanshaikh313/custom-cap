@@ -4,11 +4,14 @@ import {
 } from "@/timeline/scale";
 import { TICKS_PER_SECOND } from "@/wasm";
 
+/** Zoomed out all the way, at least this much time fits on screen. */
+const MIN_VISIBLE_SECONDS_AT_MIN_ZOOM = 10 * 60;
 const PADDING_MAX_RATIO = 0.75;
 const PADDING_MIN_RATIO = 0.15;
 const PADDING_MIN_AT_ZOOM_PERCENT = 0.2;
 
-export function getTimelineZoomMin({
+/** The zoom a project opens at: all of it, in the first quarter of the view. */
+export function getTimelineZoomToFit({
 	duration,
 	containerWidth,
 }: {
@@ -23,6 +26,20 @@ export function getTimelineZoomMin({
 		availableWidth / (safeDurationSeconds * BASE_TIMELINE_PIXELS_PER_SECOND);
 
 	return Math.min(TIMELINE_ZOOM_MAX, zoomToFit);
+}
+
+export function getTimelineZoomMin({
+	duration,
+	containerWidth,
+}: {
+	duration: number;
+	containerWidth: number | null | undefined;
+}): number {
+	return Math.min(
+		getTimelineZoomToFit({ duration, containerWidth }),
+		(containerWidth ?? 1000) /
+			(MIN_VISIBLE_SECONDS_AT_MIN_ZOOM * BASE_TIMELINE_PIXELS_PER_SECOND),
+	);
 }
 
 export function getTimelinePaddingPx({

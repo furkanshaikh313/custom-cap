@@ -96,6 +96,8 @@ function pixelToTime({
 
 export class PlayheadController {
 	private lastMouseClientX = 0;
+	/** The clips stay where they are while scrubbing, so these do too. */
+	private snapPoints: ReturnType<typeof buildTimelineSnapPoints> | null = null;
 
 	private session: Session = { kind: "idle" };
 	private readonly configRef: PlayheadConfigRef;
@@ -220,6 +222,7 @@ export class PlayheadController {
 	}
 
 	private deactivate(): void {
+		this.snapPoints = null;
 		window.removeEventListener("mousemove", this.handleMouseMove);
 		window.removeEventListener("mouseup", this.handleMouseUp);
 	}
@@ -255,7 +258,7 @@ export class PlayheadController {
 			if (!isElementSnappingEnabled || this.config.isShiftHeld())
 				return frameTime;
 
-			const snapPoints = buildTimelineSnapPoints({
+			this.snapPoints ??= buildTimelineSnapPoints({
 				sources: [
 					() =>
 						getElementEdgeSnapPoints({ tracks: this.config.getSceneTracks() }),
@@ -271,17 +274,19 @@ export class PlayheadController {
 			});
 			const result = resolveTimelineSnap({
 				targetTime: frameTime,
-				snapPoints,
+				snapPoints: this.snapPoints,
 				maxSnapDistance: getTimelineSnapThresholdInTicks({ zoomLevel }),
 			});
 			return result.snapPoint ? result.snappedTime : frameTime;
 		})();
 
+		this.lastMouseClientX = event.clientX;
 		if (this.session.kind === "scrubbing") {
+			// The mouse moves more often than it gets to another frame.
+			if (this.session.currentTime === time) return;
 			this.session.currentTime = time;
 		}
 		this.config.seek(time);
-		this.lastMouseClientX = event.clientX;
 	}
 
 	private handleMouseMove(event: MouseEvent): void {

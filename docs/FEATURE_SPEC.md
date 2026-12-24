@@ -371,3 +371,12 @@ Original work; not compared with Alight Motion (see Phase 5).
 - Verified in the browser: every command against a test project, refusals, taking back failed batches,
   noticing and undoing an edit made by hand, a second tab taking over, reloads and cancelled exports. Not
   checked: production builds, very large files, and other browsers than the built-in Chromium one.
+
+### 2026-12-24: Editor fixes (timeline, library, sound)
+
+- **Zoom:** the timeline zooms out until at least 10 minutes fit. New projects still open at the old "all of it" zoom.
+- **Scrubbing:** only what shows the playhead redraws, where the whole editor did before. While scrubbing, videos show small copies of the frames around the playhead (`services/video-cache/scrub-frames.ts`); the full frame comes on release. In development, with a 1080x1080 60 fps video: page 12-23 fps before, 50-60 after; pictures from about 4 to 48 a second. React Scan (the purple boxes) is gone.
+- **Clips** can be dragged from anywhere on them. Volume has a small round handle at the start of the clip instead of a band across all of it.
+- **Library:** the first tracks of each category come with the app (`library/audio/included.json`), so they open at once and don't count for Openverse's daily limit. Impact, Pop, Nature and Typing aren't in there yet: the limit was reached. `bun scripts/update-audio-library.ts` adds what is missing. Without Redis, development no longer waits 4 seconds for each search.
+- **Sound:** no more holes at cuts and after starting. Decoders give silence for the first moments after a jump, so they get a run-up; pieces meet on whole samples; 5 seconds are ready ahead; and only edits that change the sound restart it. Checked by recording a test tone across a cut, with the page frozen 300 ms at a time.
+- Files imported while a project is still loading no longer disappear from the list.

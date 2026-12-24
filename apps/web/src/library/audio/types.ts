@@ -24,18 +24,18 @@ export interface LibraryCategory {
 
 /** Categories in the spirit of CapCut's Music and Sound effects lists. */
 export const MUSIC_CATEGORIES: LibraryCategory[] = [
-	{ id: "vlog", label: "Vlog", query: "vlog upbeat" },
+	{ id: "vlog", label: "Vlog", query: "upbeat" },
 	{ id: "travel", label: "Travel", query: "travel adventure" },
 	{ id: "chill", label: "Chill", query: "chill" },
 	{ id: "happy", label: "Happy", query: "happy" },
 	{ id: "lofi", label: "Lo-fi", query: "lofi" },
-	{ id: "cinematic", label: "Cinematic", query: "cinematic epic" },
-	{ id: "electronic", label: "Electronic", query: "electronic dance" },
-	{ id: "hiphop", label: "Hip hop", query: "hip hop beat" },
+	{ id: "cinematic", label: "Cinematic", query: "cinematic" },
+	{ id: "electronic", label: "Electronic", query: "electronic" },
+	{ id: "hiphop", label: "Hip hop", query: "hiphop" },
 	{ id: "rock", label: "Rock", query: "rock" },
 	{ id: "piano", label: "Piano", query: "piano" },
 	{ id: "romantic", label: "Romantic", query: "romantic love" },
-	{ id: "sad", label: "Sad", query: "sad emotional" },
+	{ id: "sad", label: "Sad", query: "sad" },
 ];
 
 export const SFX_CATEGORIES: LibraryCategory[] = [

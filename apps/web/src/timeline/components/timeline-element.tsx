@@ -86,7 +86,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { uppercase } from "@/utils/string";
-import { useMemo, useState, type ComponentProps, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import {
 	QUICK_EASINGS,
 	applyEasingToSelectedKeyframes,
@@ -99,6 +99,7 @@ import { cn } from "@/utils/ui";
 import { usePropertiesStore } from "@/components/editor/panels/properties/stores/properties-store";
 import { getTrackTypeForElementType } from "@/timeline/placement/compatibility";
 import { useTimelineStore } from "@/timeline/timeline-store";
+import { TIMELINE_DRAG_THRESHOLD_PX } from "./interaction";
 import { KEYFRAME_LANE_HEIGHT_PX } from "./layout";
 import {
 	getExpandedRows,
@@ -643,10 +644,10 @@ function ElementInner({
 						isExpanded && "bg-background",
 					)}
 				>
-					<button
-						type="button"
-						tabIndex={-1}
-						className="absolute inset-0 size-full flex flex-col"
+					{/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- a spatial drag surface that holds buttons; the keyboard works through the timeline's shortcuts. */}
+					<div
+						className="absolute inset-0 flex size-full cursor-grab flex-col active:cursor-grabbing"
+						data-timeline-clip={element.id}
 						onClick={(event) => onElementClick({ event, element })}
 						onDoubleClick={() => {
 							if (isGroup(element)) openGroup({ editor, elementId: element.id });
@@ -670,7 +671,7 @@ function ElementInner({
 							</div>
 						</div>
 						{expandedContent}
-					</button>
+					</div>
 				</div>
 			</div>
 
@@ -737,7 +738,8 @@ function ResizeHandle({
 		<button
 			type="button"
 			className={cn(
-				"absolute top-0 bottom-0 w-2",
+				// Leaves the middle of a short clip free to move it by.
+				"absolute top-0 bottom-0 w-[min(0.5rem,calc(0.25rem+25%))]",
 				isLeft ? "-left-1 cursor-w-resize" : "-right-1 cursor-e-resize",
 			)}
 			onMouseDown={(event) => onResizeStart({ event, element, track, side })}
@@ -1189,8 +1191,15 @@ function EffectsButton({
 }) {
 	const editor = useEditor();
 	const setActiveTab = usePropertiesStore((s) => s.setActiveTab);
+	const pressedAtRef = useRef({ x: 0, y: 0 });
 
 	const handleClick = (event: React.MouseEvent) => {
+		// The clip can be dragged from here too. That isn't a click.
+		const { x, y } = pressedAtRef.current;
+		const wasDragged =
+			Math.abs(event.clientX - x) > TIMELINE_DRAG_THRESHOLD_PX ||
+			Math.abs(event.clientY - y) > TIMELINE_DRAG_THRESHOLD_PX;
+		if (wasDragged) return;
 		event.stopPropagation();
 		editor.selection.setSelectedElements({
 			elements: [{ trackId: track.id, elementId: element.id }],
@@ -1202,7 +1211,9 @@ function EffectsButton({
 		<button
 			type="button"
 			className="flex shrink-0 justify-center text-white cursor-pointer"
-			onMouseDown={(event) => event.stopPropagation()}
+			onMouseDown={(event) => {
+				pressedAtRef.current = { x: event.clientX, y: event.clientY };
+			}}
 			onClick={handleClick}
 		>
 			<HugeiconsIcon icon={MagicWand05Icon} size={12} />

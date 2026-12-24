@@ -19,7 +19,6 @@ import {
 } from "@/utils/math";
 import { cn } from "@/utils/ui";
 
-const HIT_AREA_HEIGHT_PX = 14;
 const TOOLTIP_OFFSET_PX = 10;
 const VOLUME_STEP = 0.1;
 const VOLUME_FRACTION_DIGITS = getFractionDigitsForStep({ step: VOLUME_STEP });
@@ -166,12 +165,8 @@ export function AudioVolumeLine({
 			hasChangedRef.current = false;
 			setIsDragging(true);
 			event.currentTarget.setPointerCapture(event.pointerId);
-			updateFromPointer({
-				clientX: event.clientX,
-				clientY: event.clientY,
-			});
 		},
-		[currentVolume, editor.selection, element.id, trackId, updateFromPointer],
+		[currentVolume, editor.selection, element.id, trackId],
 	);
 
 	const handlePointerMove = useCallback(
@@ -241,8 +236,11 @@ export function AudioVolumeLine({
 				/>
 				{/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- custom drag widget for clip volume; pointer events drive the interaction, the click/mousedown handlers are propagation-stoppers. The a11y-correct long-term shape is <input type="range"> with a custom thumb. */}
 				<div
-					className="absolute inset-x-0 -translate-y-1/2 touch-none cursor-ns-resize pointer-events-auto"
-					style={{ top: lineTop, height: `${HIT_AREA_HEIGHT_PX}px` }}
+					className={cn(
+						"pointer-events-auto absolute left-3 size-2.5 -translate-y-1/2 cursor-ns-resize touch-none rounded-full border border-black/40 bg-white transition-opacity",
+						isDragging ? "opacity-100" : "opacity-60 group-hover/audio:opacity-100",
+					)}
+					style={{ top: lineTop }}
 					onClick={handleClick}
 					onMouseDown={handleMouseDown}
 					onPointerDown={handlePointerDown}

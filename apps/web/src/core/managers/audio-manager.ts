@@ -9,6 +9,10 @@ import {
 	hasAnimatedVolume,
 } from "@/timeline/audio-state";
 import { createAudioMasteringChain } from "@/media/audio-mastering";
+import { joinAudio, placeAudio, snapToSamples } from "@/media/audio-joining";
+import { collectElementsDeep, isGroup } from "@/groups/tree";
+import { canTrackHaveAudio } from "@/timeline";
+import { canElementHaveAudio, hasMediaId } from "@/timeline/element-utils";
 import {
 	getClipTimeAtSourceTime,
 	getSourceTimeAtClipTime,
@@ -22,13 +26,23 @@ import {
 	type WrappedAudioBuffer,
 } from "mediabunny";
 
+/** The first piece of a clip is short, so that it is heard soon. */
+const FIRST_PIECE_SECONDS = 0.1;
+const PIECE_SECONDS = 1;
+/** Asked to start right now, a sound starts late and runs into the next. */
+const START_MARGIN_SECONDS = 0.02;
+/** The first sound after a jump comes out silent or damaged in most formats. */
+const DECODER_RUN_UP_SECONDS = 0.25;
+const MAX_BEHIND_SECONDS = 2;
+
 export class AudioManager {
 	private audioContext: AudioContext | null = null;
 	private masterGain: GainNode | null = null;
 	private playbackStartTime = 0;
 	private playbackStartContextTime = 0;
 	private scheduleTimer: number | null = null;
-	private lookaheadSeconds = 2;
+	/** How much sound is ready ahead, for when the page is too busy to keep up. */
+	private lookaheadSeconds = 5;
 	private scheduleIntervalMs = 500;
 	private clips: AudioClipSource[] = [];
 	private sinks = new Map<string, AudioBufferSink>();
@@ -44,7 +58,7 @@ export class AudioManager {
 	private playbackSessionId = 0;
 	private lastIsPlaying = false;
 	private lastVolume = 1;
-	private playbackLatencyCompensationSeconds = 0;
+	private lastSound: unknown[] = [];
 	private unsubscribers: Array<() => void> = [];
 
 	constructor(private editor: EditorCore) {
@@ -110,22 +124,51 @@ export class AudioManager {
 	};
 
 	private handleTimelineChange = (): void => {
-		this.disposeSinks();
-		this.preparedClipBuffers.clear();
-		this.decodedBuffers.clear();
+		// Importing a file or moving a title is no reason to interrupt the sound.
+		const sound = this.getSound();
+		const isSame =
+			sound.length === this.lastSound.length &&
+			sound.every((item, index) => item === this.lastSound[index]);
+		if (isSame) return;
+		this.lastSound = sound;
 
-		if (!this.editor.playback.getIsPlaying()) return;
+		if (!this.editor.playback.getIsPlaying()) {
+			this.dropUnusedFiles();
+			return;
+		}
 
 		void this.startPlayback({
 			time: this.editor.playback.getCurrentTime() / TICKS_PER_SECOND,
 		});
 	};
 
+	/** Everything that decides what is heard. The timeline never changes it in place. */
+	private getSound(): unknown[] {
+		const scene = this.editor.scenes.getActiveSceneOrNull();
+		if (!scene) return [];
+		const { overlay, main, audio } = scene.tracks;
+		const mediaIds = new Set(
+			collectElementsDeep(scene.tracks).flatMap((element) =>
+				hasMediaId(element) ? [element.mediaId] : [],
+			),
+		);
+		return [
+			...[...overlay, main, ...audio].flatMap((track) => [
+				canTrackHaveAudio(track) && track.muted,
+				...track.elements.filter(
+					(element) => canElementHaveAudio(element) || isGroup(element),
+				),
+			]),
+			...this.editor.media.getAssets().filter(({ id }) => mediaIds.has(id)),
+		];
+	}
+
 	private ensureAudioContext(): AudioContext | null {
 		if (this.audioContext) return this.audioContext;
 		if (typeof window === "undefined") return null;
 
-		this.audioContext = createAudioContext();
+		// A larger buffer, so that a busy computer doesn't leave holes in the sound.
+		this.audioContext = createAudioContext({ latencyHint: "playback" });
 		const { input } = createAudioMasteringChain({
 			audioContext: this.audioContext,
 			destination: this.audioContext.destination,
@@ -148,12 +191,12 @@ export class AudioManager {
 	}
 
 	private async startPlayback({ time }: { time: number }): Promise<void> {
+		const calledAt = performance.now();
 		const audioContext = this.ensureAudioContext();
 		if (!audioContext) return;
 
 		this.stopPlayback();
-		this.playbackSessionId++;
-		this.playbackLatencyCompensationSeconds = 0;
+		const sessionId = ++this.playbackSessionId;
 
 		const tracks = this.editor.scenes.getActiveScene().tracks;
 		const mediaAssets = this.editor.media.getAssets();
@@ -165,11 +208,19 @@ export class AudioManager {
 			await audioContext.resume();
 		}
 
-		this.clips = await collectAudioClips({ tracks, mediaAssets });
+		const clips = await collectAudioClips({ tracks, mediaAssets });
+		// Playing can have stopped or started again somewhere else by now.
 		if (!this.editor.playback.getIsPlaying()) return;
+		if (sessionId !== this.playbackSessionId) return;
+		this.clips = clips;
+		this.dropUnusedFiles();
 
-		this.playbackStartTime = time;
-		this.playbackStartContextTime = audioContext.currentTime;
+		// The picture has moved on in the meantime. What is sent to the speakers
+		// is heard a little later, so it goes that much ahead.
+		const elapsed = (performance.now() - calledAt) / 1000;
+		this.playbackStartTime = time + elapsed;
+		this.playbackStartContextTime =
+			audioContext.currentTime - (audioContext.outputLatency || 0);
 
 		this.scheduleUpcomingClips();
 
@@ -266,11 +317,19 @@ export class AudioManager {
 				retime: clip.retime,
 			});
 
-		const iterator = sink.buffers(sourceStartTime);
+		const iterator = sink.buffers(
+			Math.max(0, sourceStartTime - DECODER_RUN_UP_SECONDS),
+		);
 		this.clipIterators.set(clip.id, iterator);
-		let consecutiveDroppedBufferCount = 0;
+		const rate = clip.retime ? clampRetimeRate({ rate: clip.retime.rate }) : 1;
 
-		for await (const { buffer, timestamp } of iterator) {
+		for await (const { buffer, timestamp } of joinAudio({
+			pieces: iterator,
+			from: sourceStartTime,
+			firstSeconds: FIRST_PIECE_SECONDS,
+			seconds: PIECE_SECONDS,
+			createBuffer: (options) => new AudioBuffer(options),
+		})) {
 			if (!this.editor.playback.getIsPlaying()) return;
 			if (sessionId !== this.playbackSessionId) return;
 
@@ -282,54 +341,39 @@ export class AudioManager {
 				});
 			if (timelineTime >= clipEnd) break;
 
+			const now = this.getPlaybackTime();
+			const place = placeAudio({
+				start: timelineTime,
+				duration: buffer.duration,
+				rate,
+				from: iteratorStartTime,
+				to: clipEnd,
+				now: now + START_MARGIN_SECONDS,
+			});
+			if (!place) {
+				const isFarBehind = now - timelineTime > MAX_BEHIND_SECONDS;
+				if (!isFarBehind) continue;
+				// Reading on wouldn't catch up soon, so jump there.
+				await iterator.return();
+				if (sessionId !== this.playbackSessionId) return;
+				void this.runClipIterator({ clip, startTime: now, sessionId });
+				return;
+			}
+
 			const node = audioContext.createBufferSource();
 			node.buffer = buffer;
-			if (clip.retime) {
-				node.playbackRate.value = clampRetimeRate({ rate: clip.retime.rate });
-			}
+			node.playbackRate.value = rate;
 			const clipGain = audioContext.createGain();
 			clipGain.gain.value = clip.volume;
 			node.connect(clipGain);
 			clipGain.connect(this.masterGain ?? audioContext.destination);
-
-			const startTimestamp =
-				this.playbackStartContextTime +
-				this.playbackLatencyCompensationSeconds +
-				(timelineTime - this.playbackStartTime);
-
-			if (startTimestamp >= audioContext.currentTime) {
-				node.start(startTimestamp);
-				consecutiveDroppedBufferCount = 0;
-			} else {
-				const offset = audioContext.currentTime - startTimestamp;
-				if (offset < buffer.duration) {
-					node.start(audioContext.currentTime, offset);
-					consecutiveDroppedBufferCount = 0;
-				} else {
-					consecutiveDroppedBufferCount += 1;
-					if (consecutiveDroppedBufferCount >= 5) {
-						const nextCompensationSeconds = Math.max(
-							this.playbackLatencyCompensationSeconds,
-							Math.min(0.25, offset + 0.01),
-						);
-						if (
-							nextCompensationSeconds >
-							this.playbackLatencyCompensationSeconds + 0.001
-						) {
-							this.playbackLatencyCompensationSeconds = nextCompensationSeconds;
-						}
-						const resyncStartTime = this.getPlaybackTime();
-						this.clipIterators.delete(clip.id);
-						void this.runClipIterator({
-							clip,
-							startTime: resyncStartTime,
-							sessionId,
-						});
-						return;
-					}
-					continue;
-				}
-			}
+			const snapped = snapToSamples({
+				...place,
+				at: this.playbackStartContextTime + (place.at - this.playbackStartTime),
+				rate,
+				sampleRate: audioContext.sampleRate,
+			});
+			node.start(snapped.at, snapped.offset, snapped.duration);
 
 			this.queuedSources.add(node);
 			node.addEventListener("ended", () => {
@@ -338,9 +382,11 @@ export class AudioManager {
 				this.queuedSources.delete(node);
 			});
 
-			const aheadTime = timelineTime - this.getPlaybackTime();
-			if (aheadTime >= 1) {
-				await this.waitUntilCaughtUp({ timelineTime, targetAhead: 1 });
+			if (timelineTime - this.getPlaybackTime() >= this.lookaheadSeconds) {
+				await this.waitUntilCaughtUp({
+					timelineTime,
+					targetAhead: this.lookaheadSeconds,
+				});
 				if (sessionId !== this.playbackSessionId) return;
 			}
 		}
@@ -386,7 +432,6 @@ export class AudioManager {
 
 		const startTimestamp =
 			this.playbackStartContextTime +
-			this.playbackLatencyCompensationSeconds +
 			(effectiveStartTime - this.playbackStartTime);
 		const clipOffset = effectiveStartTime - clipStart;
 		let actualStartTimestamp = startTimestamp;
@@ -453,6 +498,33 @@ export class AudioManager {
 		}
 		this.inputs.clear();
 		this.sinks.clear();
+	}
+
+	/** Keeps what was decoded for clips that are still there. */
+	private dropUnusedFiles(): void {
+		const mediaIds = new Set(this.editor.media.getAssets().map(({ id }) => id));
+		const clipKeys = new Set(this.clips.map(({ sourceKey }) => sourceKey));
+		const isUsed = (key: string) => mediaIds.has(key) || clipKeys.has(key);
+		for (const [key, input] of this.inputs) {
+			if (isUsed(key)) continue;
+			input.dispose();
+			this.inputs.delete(key);
+			this.sinks.delete(key);
+		}
+
+		const prepared = this.clips.filter((clip) =>
+			this.shouldUsePreparedClipBuffer({ clip }),
+		);
+		const preparedSources = new Set(prepared.map(({ sourceKey }) => sourceKey));
+		for (const key of this.decodedBuffers.keys()) {
+			if (!preparedSources.has(key)) this.decodedBuffers.delete(key);
+		}
+		const preparedKeys = new Set(
+			prepared.map((clip) => this.buildPreparedClipCacheKey({ clip })),
+		);
+		for (const key of this.preparedClipBuffers.keys()) {
+			if (!preparedKeys.has(key)) this.preparedClipBuffers.delete(key);
+		}
 	}
 
 	private shouldUsePreparedClipBuffer({

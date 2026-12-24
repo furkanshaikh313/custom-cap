@@ -7,6 +7,7 @@ import { collectElementsDeep } from "@/groups/tree";
 import { buildLibraryAudioElement } from "@/timeline/element-utils";
 import type { LibraryCredit, SceneTracks } from "@/timeline";
 import { mediaTimeFromSeconds, type MediaTime } from "@/wasm";
+import { getLibraryFile } from "./files";
 import type { LibraryAudioItem, LibraryAudioKind } from "./types";
 
 const FAVOURITES_KEY = "opencut.library-audio-favourites";
@@ -81,10 +82,9 @@ export async function buildLibraryClip({
 	item: LibraryAudioItem;
 	startTime: MediaTime;
 }) {
-	const response = await fetch(item.url);
-	if (!response.ok) throw new Error(`Download failed (${response.status})`);
+	const file = await getLibraryFile(item.url);
 	const audioContext = new AudioContext();
-	const buffer = await audioContext.decodeAudioData(await response.arrayBuffer());
+	const buffer = await audioContext.decodeAudioData(await file.arrayBuffer());
 	void audioContext.close();
 	return {
 		...buildLibraryAudioElement({
@@ -98,12 +98,47 @@ export async function buildLibraryClip({
 	};
 }
 
-export async function fetchPage(kind: LibraryAudioKind, query: string, page: number) {
+interface LibraryPage {
+	items: LibraryAudioItem[];
+	hasMore: boolean;
+}
+
+const pages = new Map<string, Promise<LibraryPage>>();
+
+/** Going back to a category or an earlier search doesn't ask again. */
+export function fetchPage(
+	kind: LibraryAudioKind,
+	query: string,
+	page: number,
+): Promise<LibraryPage> {
+	const key = JSON.stringify([kind, query, page]);
+	const known = pages.get(key);
+	if (known) return known;
+	const loading = loadPage(kind, query, page);
+	pages.set(key, loading);
+	loading.catch(() => pages.delete(key));
+	return loading;
+}
+
+async function loadPage(
+	kind: LibraryAudioKind,
+	query: string,
+	page: number,
+): Promise<LibraryPage> {
+	if (page === 1) {
+		// The categories come with the app: no waiting, and no daily limit.
+		const { default: included } = await import("./included.json");
+		const list = included.find((l) => l.kind === kind && l.query === query);
+		if (list) {
+			const items = list.items.map((item) => ({ ...item, kind }));
+			return { items, hasMore: list.hasMore };
+		}
+	}
 	const params = new URLSearchParams({ q: query, kind, page: String(page) });
 	const response = await fetch(`/api/library/audio?${params}`);
 	const body = await response.json().catch(() => ({}));
 	if (!response.ok) throw new Error(body.error ?? "Library is unavailable");
-	return body as { items: LibraryAudioItem[]; hasMore: boolean };
+	return body as LibraryPage;
 }
 
 let previewAudio: HTMLAudioElement | null = null;
@@ -176,7 +211,6 @@ export const useLibraryAudioStore = create<LibraryAudioState>()((set, get) => ({
 		}
 		previewAudio?.pause();
 		previewAudio = new Audio(item.url);
-		previewAudio.crossOrigin = "anonymous";
 		previewAudio.addEventListener("ended", () => set({ playingId: null }));
 		previewAudio.play().catch(() => {
 			toast.error("Couldn't play this preview");

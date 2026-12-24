@@ -9,6 +9,7 @@ import {
 	getMaskDefinitionsForMenu,
 } from "@/masks";
 import { useEditor } from "@/editor/use-editor";
+import { usePlayheadTime } from "@/editor/use-playhead-time";
 import { useElementPreview } from "@/timeline/hooks/use-element-preview";
 import { useMenuPreview } from "@/editor/use-menu-preview";
 import { getVisibleElementsWithBounds } from "@/preview/element-bounds";
@@ -138,7 +139,7 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 	const tracks = useEditor(
 		(e) => e.timeline.getPreviewTracks() ?? e.scenes.getActiveScene().tracks,
 	);
-	const currentTime = useEditor((e) => e.playback.getCurrentTime());
+	const currentTime = usePlayheadTime();
 	const mediaAssets = useEditor((e) => e.media.getAssets());
 	const canvasSize = useEditor(
 		(e) => e.project.getActive().settings.canvasSize,

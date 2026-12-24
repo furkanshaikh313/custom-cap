@@ -8,6 +8,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/ui/button";
 import { useEditor } from "@/editor/use-editor";
+import { usePlayheadTime } from "@/editor/use-playhead-time";
 import { findAdjacentKeyframeTime } from "@/animation/keyframe-navigation";
 import {
 	getElementKeyframeTimelineTimes,
@@ -34,7 +35,7 @@ export function useAdjacentKeyframes({
 	paths: readonly string[];
 }): KeyframeRowNavigation {
 	const editor = useEditor();
-	const playheadTime = useEditor((current) => current.playback.getCurrentTime());
+	const playheadTime = usePlayheadTime();
 	const times = getElementKeyframeTimelineTimes({ element, paths });
 	const previous = findAdjacentKeyframeTime({
 		times,
@@ -82,7 +83,7 @@ export function KeyframeNavigator({
 	className?: string;
 }) {
 	const editor = useEditor();
-	const playheadTime = useEditor((current) => current.playback.getCurrentTime());
+	const playheadTime = usePlayheadTime();
 	if (entries.length === 0) return null;
 
 	const paths = entries.map((entry) => entry.propertyPath);

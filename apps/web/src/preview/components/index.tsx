@@ -7,6 +7,7 @@ import { useRafLoop } from "@/hooks/use-raf-loop";
 import { useContainerSize } from "@/hooks/use-container-size";
 import { useFullscreen } from "@/hooks/use-fullscreen";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
+import { videoCache } from "@/services/video-cache/service";
 import { TICKS_PER_SECOND } from "@/wasm";
 import type { RootNode } from "@/services/renderer/nodes/root-node";
 import { buildScene } from "@/services/renderer/scene-builder";
@@ -141,6 +142,7 @@ function PreviewCanvas({
 	const viewportRef = useRef<HTMLDivElement>(null);
 	const lastFrameRef = useRef(-1);
 	const lastSceneRef = useRef<RootNode | null>(null);
+	const lastScrubRef = useRef<number | null>(null);
 	const renderingRef = useRef(false);
 	const { width: nativeWidth, height: nativeHeight } = usePreviewSize();
 	const viewportSize = useContainerSize({ containerRef: viewportRef });
@@ -200,19 +202,32 @@ function PreviewCanvas({
 		);
 		const frame = Math.floor(renderTime / ticksPerFrame);
 
+		const isScrubbing = editor.playback.getIsScrubbing();
+		// Changes when a closer frame is ready, and when scrubbing ends.
+		const scrub = isScrubbing ? videoCache.getScrubVersion() : null;
+
 		if (
 			frame === lastFrameRef.current &&
-			renderTree === lastSceneRef.current
+			renderTree === lastSceneRef.current &&
+			scrub === lastScrubRef.current
 		) {
 			return;
+		}
+		if (!isScrubbing && lastScrubRef.current !== null) {
+			videoCache.endScrubbing();
 		}
 
 		renderingRef.current = true;
 		lastSceneRef.current = renderTree;
 		lastFrameRef.current = frame;
+		lastScrubRef.current = scrub;
 		renderer
-			.render({ node: renderTree, time: renderTime })
-			.then(() => {
+			.render({ node: renderTree, time: renderTime, isScrubbing })
+			.catch((error) => {
+				console.error("Failed to draw the preview:", error);
+			})
+			.finally(() => {
+				// Whatever went wrong, the next frame gets its chance.
 				renderingRef.current = false;
 			});
 	}, [renderer, renderTree, editor.playback, editor.timeline]);

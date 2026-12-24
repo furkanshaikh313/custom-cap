@@ -86,6 +86,7 @@ export class MediaManager {
 
 	async loadProjectMedia({ projectId }: { projectId: string }): Promise<void> {
 		this.isLoading = true;
+		const known = new Set(this.assets);
 		this.notify();
 
 		// Frees space only; nothing waits for it.
@@ -97,7 +98,12 @@ export class MediaManager {
 			const mediaAssets = await storageService.loadAllMediaAssets({
 				projectId,
 			});
-			this.assets = mediaAssets;
+			// Something can be imported in the meantime.
+			const loadedIds = new Set(mediaAssets.map(({ id }) => id));
+			const added = this.assets.filter(
+				(asset) => !known.has(asset) && !loadedIds.has(asset.id),
+			);
+			this.assets = [...mediaAssets, ...added];
 			this.notify();
 		} catch (error) {
 			console.error("Failed to load media assets:", error);

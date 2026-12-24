@@ -51,6 +51,7 @@ import {
 	canTrackHaveAudio,
 	canTrackBeHidden,
 	getTimelineZoomMin,
+	getTimelineZoomToFit,
 	getTimelinePaddingPx,
 } from "@/timeline";
 import { timelineTimeToPixels } from "@/timeline/pixel-utils";
@@ -178,7 +179,9 @@ export function Timeline() {
 		useTimelineZoom({
 			containerRef: timelineRef,
 			minZoom: minZoomLevel,
-			initialZoom: savedViewState?.zoomLevel,
+			initialZoom:
+				savedViewState?.zoomLevel ??
+				getTimelineZoomToFit({ duration: timelineDuration, containerWidth }),
 			initialScrollLeft: savedViewState?.scrollLeft,
 			initialPlayheadTime: savedViewState?.playheadTime,
 			tracksScrollRef,

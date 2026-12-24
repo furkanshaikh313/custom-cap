@@ -1,5 +1,6 @@
 import { withGroupSound } from "@/groups/sound";
 import { getCleanedBuffer, readCleanupSettings } from "@/audio-tools/clip-cleanup";
+import { getLibraryFile } from "@/library/audio/files";
 import type {
 	AudioElement,
 	VideoElement,
@@ -49,15 +50,17 @@ export interface CollectedAudioElement {
 
 export function createAudioContext({
 	sampleRate,
-}: {
-	sampleRate?: number;
-} = {}): AudioContext {
+	latencyHint,
+}: Pick<AudioContextOptions, "sampleRate" | "latencyHint"> = {}): AudioContext {
 	const AudioContextConstructor =
 		window.AudioContext ||
 		(window as typeof window & { webkitAudioContext?: typeof AudioContext })
 			.webkitAudioContext;
 
-	return new AudioContextConstructor(sampleRate ? { sampleRate } : undefined);
+	return new AudioContextConstructor({
+		...(sampleRate ? { sampleRate } : {}),
+		...(latencyHint ? { latencyHint } : {}),
+	});
 }
 
 export interface DecodedAudio {
@@ -444,12 +447,7 @@ async function fetchLibraryAudioClip({
 	volume: number;
 }): Promise<AudioClipSource | null> {
 	try {
-		const response = await fetch(element.sourceUrl);
-		if (!response.ok) {
-			throw new Error(`Library audio fetch failed: ${response.status}`);
-		}
-
-		const blob = await response.blob();
+		const blob = await getLibraryFile(element.sourceUrl);
 		const file = new File([blob], `${element.name}.mp3`, {
 			type: "audio/mpeg",
 		});

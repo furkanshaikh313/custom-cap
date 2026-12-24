@@ -66,15 +66,20 @@ export class CanvasRenderer {
 	async render({
 		node,
 		time,
+		isScrubbing = false,
 		onDrawn,
 	}: {
 		node: AnyBaseNode;
 		time: number;
+		/** Rather a small frame that is close than waiting for the exact one. */
+		isScrubbing?: boolean;
 		/** The moment to read the output canvas, before anything else draws on it. */
 		onDrawn?: () => void;
 	}) {
 		await inTurn(async () => {
-			this.draw(await this.prepare({ node, time, transparent: false }));
+			this.draw(
+				await this.prepare({ node, time, isScrubbing, transparent: false }),
+			);
 			onDrawn?.();
 		});
 	}
@@ -117,15 +122,17 @@ export class CanvasRenderer {
 	private async prepare({
 		node,
 		time,
+		isScrubbing = false,
 		transparent,
 	}: {
 		node: AnyBaseNode;
 		time: number;
+		isScrubbing?: boolean;
 		transparent: boolean;
 	}): Promise<FrameDescriptor> {
 		await measureSpanAsync({
 			name: "resolve",
-			fn: () => resolveRenderTree({ node, renderer: this, time }),
+			fn: () => resolveRenderTree({ node, renderer: this, time, isScrubbing }),
 		});
 		const { frame, textures } = await measureSpanAsync({
 			name: "buildFrame",

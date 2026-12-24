@@ -107,12 +107,16 @@ export async function GET(request: NextRequest) {
 				"User-Agent": "custom-cap-editor",
 				...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
 			},
-			next: { revalidate: 3600 },
+			// The free limit is small, and the library hardly changes in a day.
+			next: { revalidate: 24 * 3600 },
 		});
 		if (response.status === 429) {
+			// There is a limit for each minute and one for each day.
+			const waitSeconds = Number(response.headers.get("retry-after"));
+			const isShort = waitSeconds > 0 && waitSeconds <= 120;
 			return NextResponse.json(
 				{
-					error: bearer
+					error: bearer || isShort
 						? "The music library is busy. Try again in a minute."
 						: "The music library has reached its free daily limit. Add an Openverse API key (OPENVERSE_CLIENT_ID / OPENVERSE_CLIENT_SECRET) to raise it.",
 				},
